@@ -1,6 +1,6 @@
 {
   "name": "noise-nk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "The Noise NK handshake (X25519, ChaChaPoly, BLAKE2s) on node:crypto, with no dependencies, and a typeable key id to pin a server by.",
   "license": "MIT",
   "author": "non7top",
