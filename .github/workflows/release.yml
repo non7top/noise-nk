@@ -130,12 +130,20 @@ jobs:
             exit 1
           fi
 
-      - name: Publish to npm
-        if: env.PUBLISH == 'true'
-        run: npm publish "$TARBALL" --provenance --access public
-
+      # Before the npm step, so the attested tarball is on the release even when npm refuses (the first version is
+      # published by hand from this file).
       - name: Upload the release assets
         if: env.PUBLISH == 'true'
         run: |
           shopt -s nullglob
           gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" release/*.tgz release/SHA256SUMS release/*.cosign.bundle
+
+      - name: Publish to npm
+        if: env.PUBLISH == 'true'
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          if npm view "$NAME@${TAG#v}" version > /dev/null 2>&1; then
+            echo "$NAME@${TAG#v} is already on npm; not publishing it again"
+          else
+            npm publish "$TARBALL" --provenance --access public
+          fi

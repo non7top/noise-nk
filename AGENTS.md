@@ -52,6 +52,21 @@ Pass `RUN_FLAGS=-T` when there is no terminal.
 
 ## Releasing
 
-release-please opens a release PR from the commits; merging it tags `vX.Y.Z` and updates `package.json` and the manifest (do not edit those by hand). The `release` workflow then runs the checks, packs the tarball, attests and signs it, publishes to npm with provenance through npm trusted publishing (no token secret), and uploads the tarball, `SHA256SUMS` and cosign bundles to the GitHub release. A failed run is repaired with `workflow_dispatch` and the tag.
+release-please opens a release PR from the commits; merging it tags `vX.Y.Z` and updates `package.json` and the manifest (do not edit those by hand). The `release` workflow then runs the checks, packs the tarball, attests and signs it, uploads the tarball, `SHA256SUMS` and cosign bundles to the GitHub release, and publishes to npm with provenance through npm trusted publishing (no token secret). The upload comes first so the attested tarball is on the release even if the npm step fails. A failed run is repaired with `workflow_dispatch` and the tag.
 
-One-time setup on npmjs.com, by the package owner: add a trusted publisher for this repository, workflow `release.yml` and environment `npm`. npm expires a new configuration that has not completed a publish within 2 days. If npm will not take the entry before the package exists, publish the first version by hand (`npm publish --access public` from a checkout of the release tag, with 2FA) and add the entry afterwards. After that, releases need no npm token.
+One-time setup, by the package owner. npm only takes a trusted publisher for a package that already exists (`npm trust` documents "Package must exist"), so the package is created by hand with version 0.0.0, the version `package.json` has until the first release. Pack it from a clean checkout of the default branch and publish it with 2FA and without provenance (`publishConfig` asks for provenance, which npm only produces in CI; the tarball path needs the leading `./`):
+
+```
+make build
+mkdir pack
+npm pack --pack-destination pack
+npm publish ./pack/noise-nk-0.0.0.tgz --access public --provenance=false
+```
+
+Then add the trusted publisher with npm 11.15.0 or newer:
+
+```
+npm trust github noise-nk --file release.yml --repo non7top/noise-nk --env npm --allow-publish
+```
+
+`--allow-publish` is required: without it the entry only allows `npm stage publish`, not the `npm publish` this workflow runs. A new entry expires if it does not complete a publish within 2 days, so merge the release PR soon after. The first release (0.1.0) and every later one then publish from CI with provenance and no npm token. The workflow skips the npm step when the version is already on npm, so a re-run after a hand publish still uploads the assets.
