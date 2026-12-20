@@ -1,0 +1,169 @@
+import crypto from "node:crypto";
+
+export const DHLEN = 32;
+export const TAGLEN = 16;
+export const MAX_MESSAGE = 65535;
+
+export class NoiseError extends Error {}
+
+const PKCS8_PREFIX = Buffer.from("302e020100300506032b656e04220420", "hex");
+const SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
+const EMPTY = Buffer.alloc(0);
+
+export interface KeyPair {
+  publicKey: Buffer;
+  privateKey: Buffer;
+}
+
+export function keyPairFromPrivate(privateKey: Buffer): KeyPair {
+  if (privateKey.length !== DHLEN) {
+    throw new NoiseError("a private key is 32 bytes");
+  }
+  const key = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, privateKey]), format: "der", type: "pkcs8" });
+  const spki = crypto.createPublicKey(key).export({ format: "der", type: "spki" });
+  return { privateKey: Buffer.from(privateKey), publicKey: Buffer.from(spki.subarray(spki.length - DHLEN)) };
+}
+
+export function generateKeyPair(): KeyPair {
+  return keyPairFromPrivate(crypto.randomBytes(DHLEN));
+}
+
+export function dh(privateKey: Buffer, publicKey: Buffer): Buffer {
+  if (publicKey.length !== DHLEN) {
+    throw new NoiseError("a public key is 32 bytes");
+  }
+  let secret: Buffer;
+  try {
+    secret = crypto.diffieHellman({
+      privateKey: crypto.createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, privateKey]), format: "der", type: "pkcs8" }),
+      publicKey: crypto.createPublicKey({ key: Buffer.concat([SPKI_PREFIX, publicKey]), format: "der", type: "spki" }),
+    });
+  } catch {
+    throw new NoiseError("the peer sent an unusable public key");
+  }
+  if (crypto.timingSafeEqual(secret, Buffer.alloc(DHLEN))) {
+    throw new NoiseError("the peer sent a low-order public key");
+  }
+  return secret;
+}
+
+/** The Noise HASH: 32-byte BLAKE2s. */
+export function blake2s(...parts: Buffer[]): Buffer {
+  const hash = crypto.createHash("blake2s256");
+  for (const part of parts) {
+    hash.update(part);
+  }
+  return hash.digest();
+}
+
+function hmac(key: Buffer, ...parts: Buffer[]): Buffer {
+  const mac = crypto.createHmac("blake2s256", key);
+  for (const part of parts) {
+    mac.update(part);
+  }
+  return mac.digest();
+}
+
+/** The Noise HKDF: chaining key and input material in, two keys out. */
+export function hkdf2(chainingKey: Buffer, input: Buffer): [Buffer, Buffer] {
+  const temp = hmac(chainingKey, input);
+  const first = hmac(temp, Buffer.from([1]));
+  const second = hmac(temp, first, Buffer.from([2]));
+  return [first, second];
+}
+
+const MAX_NONCE = 2n ** 64n - 1n;
+
+/** ChaChaPoly with the nonce as 32 zero bits and the 64-bit counter little-endian; the counter moves only on success. */
+export class CipherState {
+  private nonce = 0n;
+
+  constructor(private readonly key: Buffer | null) {}
+
+  get hasKey(): boolean {
+    return this.key !== null;
+  }
+
+  private iv(): Buffer {
+    if (this.nonce === MAX_NONCE) {
+      throw new NoiseError("nonce space exhausted; start a new session");
+    }
+    const iv = Buffer.alloc(12);
+    iv.writeBigUInt64LE(this.nonce, 4);
+    return iv;
+  }
+
+  encrypt(ad: Buffer, plaintext: Buffer): Buffer {
+    if (!this.key) {
+      return plaintext;
+    }
+    if (plaintext.length + TAGLEN > MAX_MESSAGE) {
+      throw new NoiseError("message too long");
+    }
+    const cipher = crypto.createCipheriv("chacha20-poly1305", this.key, this.iv(), { authTagLength: TAGLEN });
+    cipher.setAAD(ad, { plaintextLength: plaintext.length });
+    const out = Buffer.concat([cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
+    this.nonce++;
+    return out;
+  }
+
+  decrypt(ad: Buffer, ciphertext: Buffer): Buffer {
+    if (!this.key) {
+      return ciphertext;
+    }
+    if (ciphertext.length < TAGLEN || ciphertext.length > MAX_MESSAGE) {
+      throw new NoiseError("bad message length");
+    }
+    const body = ciphertext.subarray(0, ciphertext.length - TAGLEN);
+    const decipher = crypto.createDecipheriv("chacha20-poly1305", this.key, this.iv(), { authTagLength: TAGLEN });
+    decipher.setAuthTag(ciphertext.subarray(ciphertext.length - TAGLEN));
+    decipher.setAAD(ad, { plaintextLength: body.length });
+    let plaintext: Buffer;
+    try {
+      plaintext = Buffer.concat([decipher.update(body), decipher.final()]);
+    } catch {
+      throw new NoiseError("message failed authentication");
+    }
+    this.nonce++;
+    return plaintext;
+  }
+}
+
+export class SymmetricState {
+  h: Buffer;
+  private ck: Buffer;
+  private cipher = new CipherState(null);
+
+  constructor(protocolName: string) {
+    const name = Buffer.from(protocolName, "ascii");
+    this.h = name.length <= 32 ? Buffer.concat([name, Buffer.alloc(32 - name.length)]) : blake2s(name);
+    this.ck = this.h;
+  }
+
+  mixHash(data: Buffer): void {
+    this.h = blake2s(this.h, data);
+  }
+
+  mixKey(input: Buffer): void {
+    const [ck, key] = hkdf2(this.ck, input);
+    this.ck = ck;
+    this.cipher = new CipherState(key);
+  }
+
+  encryptAndHash(plaintext: Buffer): Buffer {
+    const ciphertext = this.cipher.encrypt(this.h, plaintext);
+    this.mixHash(ciphertext);
+    return ciphertext;
+  }
+
+  decryptAndHash(ciphertext: Buffer): Buffer {
+    const plaintext = this.cipher.decrypt(this.h, ciphertext);
+    this.mixHash(ciphertext);
+    return plaintext;
+  }
+
+  split(): [CipherState, CipherState] {
+    const [first, second] = hkdf2(this.ck, EMPTY);
+    return [new CipherState(first), new CipherState(second)];
+  }
+}
