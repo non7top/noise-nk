@@ -115,7 +115,7 @@ jobs:
             release/*.tgz
             release/SHA256SUMS
 
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign
         run: |
