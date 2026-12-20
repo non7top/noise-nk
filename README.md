@@ -38,7 +38,7 @@ const sealed = client.complete.encrypt(Buffer.from("hello"));
 hub.complete.decrypt(sealed); // Buffer "hello"
 ```
 
-The two handshake messages and every sealed message are plain buffers. Moving them (a socket, a pipe, a WebSocket frame) and framing them is up to the caller; each message must stay under 65535 bytes.
+The two handshake messages and every sealed message are plain buffers. Moving them (a socket, a pipe, a WebSocket frame) and framing them is up to the caller; each message must be at most 65535 bytes.
 
 `keyPairFromPrivate(privateKey)` rebuilds a key pair from a stored 32-byte private key. `normalizeKeyId(text)` accepts any case, spaces, a missing dash, and reads `O` as `0` and `I` or `L` as `1`.
 
