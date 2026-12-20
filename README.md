@@ -4,7 +4,7 @@ The Noise NK handshake, `Noise_NK_25519_ChaChaPoly_BLAKE2s`, on `node:crypto` on
 
 NK fits a client that has no identity of its own and talks to a server whose public key it already knows: the client is anonymous, the server is authenticated by the key the client pinned, and every session gets fresh keys (forward secrecy).
 
-It also holds the key id: 60 bits of the BLAKE2s hash of the server's public key as `XXXX-XXXX-XXXX`, short enough to read aloud and type, so a user can pin a server by typing the id the server printed.
+It also holds the key id: 60 bits of the BLAKE2s hash of the server's public key as `XXXX-XXXX-XXXX`, short enough to read aloud and type, so a user can pin a server by typing the id the server printed. Targeted impersonation of a pinned key id takes ~2^60 key generations, while birthday collisions across arbitrary keys take ~2^30 operations, so the id only binds a single pinned server key rather than asserting uniqueness across untrusted keys.
 
 Status: early, and not audited. See "Not included" below.
 
