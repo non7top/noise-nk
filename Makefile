@@ -7,7 +7,7 @@ RUN_FLAGS ?=
 COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm $(RUN_FLAGS)
 
-.PHONY: help image install lock npm lint typecheck test check build smoke fixtures stop destroy
+.PHONY: help image install lock npm lint typecheck test check build smoke interop fixtures stop destroy
 
 help: ## Show this help
 	@grep -hE '^[a-z][a-z-]*:.*?## ' $(MAKEFILE_LIST) \
@@ -41,6 +41,10 @@ build: ## Compile to dist/
 
 smoke: build ## Install the packed tarball in an empty project and run a handshake
 	$(RUN) dev sh scripts/smoke-pack.sh
+
+interop: build ## Run live Noise NK interop tests against Go flynn/noise
+	$(COMPOSE) build interop
+	$(RUN) interop node scripts/interop.mjs
 
 fixtures: ## Regenerate test/differential.json with the Python reference implementation
 	$(COMPOSE) build ref

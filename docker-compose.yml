@@ -5,11 +5,12 @@ x-labels: &labels
 
 services:
   dev:
-    image: noise-nk-dev
+    image: "noise-nk-dev:${NODE_VERSION:-26}"
     build:
       context: .
       dockerfile: Dockerfile.dev
       args:
+        NODE_VERSION: "${NODE_VERSION:-26}"
         UID: "${DOCKER_UID:-1000}"
         GID: "${DOCKER_GID:-1000}"
       labels:
@@ -48,6 +49,30 @@ services:
       PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - .:/app
+
+  interop:
+    image: noise-nk-interop
+    build:
+      context: .
+      dockerfile: Dockerfile.interop
+      args:
+        UID: "${DOCKER_UID:-1000}"
+        GID: "${DOCKER_GID:-1000}"
+      labels:
+        <<: *labels
+        local.purpose: live Noise NK interop against Go flynn/noise
+        local.lifecycle: cache
+    labels:
+      <<: *labels
+      local.purpose: live cross-implementation Noise NK interop test
+      local.lifecycle: disposable
+    working_dir: /app
+    init: true
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - npm_cache:/cache/npm
 
 volumes:
   node_modules:

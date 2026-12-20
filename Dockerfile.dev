@@ -1,4 +1,5 @@
-FROM node:26-bookworm
+ARG NODE_VERSION=26
+FROM node:${NODE_VERSION}-bookworm
 
 LABEL local.repo="noise-nk" local.purpose="dev and test image" local.lifecycle="cache"
 
