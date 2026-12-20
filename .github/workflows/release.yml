@@ -1,0 +1,141 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: ["release-please"]
+    types: [completed]
+  # Re-run a release whose publish or upload failed, from the dispatch ref so a fix to this file takes effect.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to (re)build and publish, e.g. v0.2.0"
+        required: true
+      publish:
+        description: "Publish to npm and upload the release assets (false builds and checks only)"
+        type: boolean
+        default: true
+
+jobs:
+  # release-please creates the tag with GITHUB_TOKEN, which does not trigger `on: push: tags`,
+  # and it runs on every push to master, so look for a version tag on the exact commit it handled.
+  check-release-tag:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.find_tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Find a release tag pointing at this commit
+        id: find_tag
+        env:
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG="$DISPATCH_TAG"
+          else
+            TAG=$(git tag --points-at HEAD | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: check-release-tag
+    if: needs.check-release-tag.outputs.tag != ''
+    runs-on: ubuntu-latest
+    # Trusted publishing on npmjs.com can be limited to this environment.
+    environment: npm
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.check-release-tag.outputs.tag }}
+      RUN_FLAGS: -T
+      GH_TOKEN: ${{ github.token }}
+      # act passes booleans as strings; workflow_run events have no inputs, so they publish.
+      PUBLISH: ${{ github.event_name != 'workflow_dispatch' || format('{0}', inputs.publish) == 'true' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || github.event.workflow_run.head_sha }}
+
+      - name: The tag matches package.json
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "v$VERSION" != "$TAG" ]; then
+            echo "tag $TAG does not match package.json version $VERSION" >&2
+            exit 1
+          fi
+
+      - name: Build container image
+        run: make image
+
+      - name: Install dependencies
+        run: make install
+
+      - name: Lint, type check and test
+        run: make check
+
+      - name: Build and smoke test the packed tarball
+        run: make smoke
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # npm trusted publishing needs npm 11.5.1 or newer, which the bundled one may not be.
+      - name: Use a recent npm
+        run: npm install -g npm@^11.5.1
+
+      - name: Pack
+        run: |
+          mkdir -p release
+          npm pack --pack-destination release
+          cd release
+          shopt -s nullglob
+          files=(*.tgz)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "expected one tarball, found ${#files[@]}" >&2
+            exit 1
+          fi
+          sha256sum -- "${files[0]}" > SHA256SUMS
+          echo "TARBALL=release/${files[0]}" >> "$GITHUB_ENV"
+
+      - name: Attest provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            release/*.tgz
+            release/SHA256SUMS
+
+      - uses: sigstore/cosign-installer@v4
+
+      - name: Sign
+        run: |
+          shopt -s nullglob
+          signed=0
+          for f in release/*.tgz release/SHA256SUMS; do
+            cosign sign-blob --yes --bundle "$f.cosign.bundle" "$f"
+            signed=$((signed + 1))
+          done
+          if [ "$signed" -eq 0 ]; then
+            echo "nothing was signed" >&2
+            exit 1
+          fi
+
+      - name: Publish to npm
+        if: env.PUBLISH == 'true'
+        run: npm publish "$TARBALL" --provenance --access public
+
+      - name: Upload the release assets
+        if: env.PUBLISH == 'true'
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" release/*.tgz release/SHA256SUMS release/*.cosign.bundle

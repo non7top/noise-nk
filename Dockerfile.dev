@@ -1,0 +1,15 @@
+FROM node:26-bookworm
+
+LABEL local.repo="noise-nk" local.purpose="dev and test image" local.lifecycle="cache"
+
+ARG UID=1000
+ARG GID=1000
+
+# Named volumes take their ownership from the image path, so create these owned by the host uid.
+RUN mkdir -p /cache/home /cache/npm /app/node_modules \
+    && chown -R ${UID}:${GID} /cache /app/node_modules
+
+ENV HOME=/cache/home \
+    npm_config_cache=/cache/npm
+
+WORKDIR /app

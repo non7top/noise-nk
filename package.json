@@ -1,0 +1,57 @@
+{
+  "name": "noise-nk",
+  "version": "0.0.0",
+  "description": "The Noise NK handshake (X25519, ChaChaPoly, BLAKE2s) on node:crypto, with no dependencies, and a typeable key id to pin a server by.",
+  "license": "MIT",
+  "author": "non7top",
+  "keywords": [
+    "noise",
+    "noise-protocol",
+    "nk",
+    "handshake",
+    "x25519",
+    "chacha20-poly1305",
+    "blake2s",
+    "encryption"
+  ],
+  "homepage": "https://github.com/non7top/noise-nk#readme",
+  "bugs": "https://github.com/non7top/noise-nk/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/non7top/noise-nk.git"
+  },
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "build": "tsc",
+    "lint": "biome lint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run build && npm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.4",
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
