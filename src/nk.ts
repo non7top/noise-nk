@@ -90,6 +90,15 @@ function validateKeyPair(pair: KeyPair, role: string): KeyPair {
   return derived;
 }
 
+function mixDh(state: SymmetricState, privateKey: Buffer, publicKey: Buffer): void {
+  const shared = dh(privateKey, publicKey);
+  try {
+    state.mixKey(shared);
+  } finally {
+    shared.fill(0);
+  }
+}
+
 /** The client side: anonymous, and it knows the hub's static key beforehand. */
 export class NkInitiator {
   private state: SymmetricState | null;
@@ -128,7 +137,7 @@ export class NkInitiator {
     const next = this.state.clone();
     try {
       next.mixHash(this.e.publicKey);
-      next.mixKey(dh(this.e.privateKey, this.remoteStatic));
+      mixDh(next, this.e.privateKey, this.remoteStatic);
       const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
       checkSize(message);
       this.state.destroy();
@@ -162,7 +171,7 @@ export class NkInitiator {
       next = this.state.clone();
       const re = message.subarray(0, DHLEN);
       next.mixHash(re);
-      next.mixKey(dh(this.e.privateKey, re));
+      mixDh(next, this.e.privateKey, re);
       const payload = next.decryptAndHash(message.subarray(DHLEN));
       const [sending, receiving] = next.split();
       const handshakeHash = Buffer.from(next.h);
@@ -201,12 +210,19 @@ export class NkResponder {
   private session: Session | null = null;
 
   constructor(options: ResponderOptions) {
-    this.staticKey = validateKeyPair(options.staticKey, "static");
+    const staticKey = validateKeyPair(options.staticKey, "static");
+    try {
+      this.e = options.ephemeral ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
+    } catch (error) {
+      staticKey.privateKey.fill(0);
+      throw error;
+    }
+    this.staticKey = staticKey;
     this.state = start(options.prologue, this.staticKey.publicKey);
-    this.e = options.ephemeral ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
   }
 
   private fail(): void {
+    this.staticKey.privateKey.fill(0);
     this.e.privateKey.fill(0);
     this.state?.destroy();
     this.state = null;
@@ -231,8 +247,9 @@ export class NkResponder {
       next = this.state.clone();
       const re = Buffer.from(message.subarray(0, DHLEN));
       next.mixHash(re);
-      next.mixKey(dh(this.staticKey.privateKey, re));
+      mixDh(next, this.staticKey.privateKey, re);
       const payload = next.decryptAndHash(message.subarray(DHLEN));
+      this.staticKey.privateKey.fill(0);
       this.re = re;
       this.state.destroy();
       this.state = next;
@@ -262,7 +279,7 @@ export class NkResponder {
     const next = this.state.clone();
     try {
       next.mixHash(this.e.publicKey);
-      next.mixKey(dh(this.e.privateKey, this.re));
+      mixDh(next, this.e.privateKey, this.re);
       const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
       checkSize(message);
       const [receiving, sending] = next.split();
