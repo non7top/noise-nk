@@ -4,7 +4,9 @@ export const DHLEN = 32;
 export const TAGLEN = 16;
 export const MAX_MESSAGE = 65535;
 
-export class NoiseError extends Error {}
+export class NoiseError extends Error {
+  override name = "NoiseError";
+}
 
 const PKCS8_PREFIX = Buffer.from("302e020100300506032b656e04220420", "hex");
 const SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
