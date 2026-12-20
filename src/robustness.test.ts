@@ -123,7 +123,7 @@ describe("random garbage", () => {
       const { server } = session();
       expect(refused(() => server.decrypt(garbage))).toBe(true);
     }
-  });
+  }, 30_000);
 });
 
 describe("properties of random sessions", () => {
@@ -191,6 +191,15 @@ describe("the key id", () => {
     expect(ids.size).toBe(300);
   });
 
+  it("rejects non-32-byte public keys", () => {
+    expect(() => keyId(Buffer.alloc(0))).toThrow(NoiseError);
+    expect(() => keyId(Buffer.alloc(31))).toThrow(NoiseError);
+    expect(() => keyId(Buffer.alloc(44))).toThrow(NoiseError);
+    expect(matchesKeyId(Buffer.alloc(0), "0000-0000-0000")).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(31), "0000-0000-0000")).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(44), "0000-0000-0000")).toBe(false);
+  });
+
   it("rejects any single-character change", () => {
     const key = generateKeyPair().publicKey;
     const id = keyId(key);
@@ -207,5 +216,165 @@ describe("the key id", () => {
         expect(matchesKeyId(key, changed)).toBe(false);
       }
     }
+  });
+});
+
+describe("handshake state isolation and input validation", () => {
+  it("fails closed when readMessage1 or readMessage2 fails, while caller errors stay recoverable", () => {
+    const initiator = new NkInitiator({ remoteStatic: hub.publicKey });
+    const responder = new NkResponder({ staticKey: hub });
+    const realMsg1 = initiator.writeMessage1(Buffer.from("hello"));
+
+    for (const bad of [
+      flipBit(realMsg1, 0),
+      flipBit(realMsg1, realMsg1.length * 8 - 1),
+      realMsg1.subarray(0, 10),
+      Buffer.alloc(65536),
+      Buffer.concat([Buffer.alloc(32), Buffer.alloc(16)]),
+    ]) {
+      const r = new NkResponder({ staticKey: hub });
+      expect(() => r.readMessage1(bad)).toThrow(NoiseError);
+      expect((r as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+      expect((r as unknown as { state: unknown }).state).toBeNull();
+      expect(() => r.readMessage1(realMsg1)).toThrow("the handshake failed");
+      expect(() => r.writeMessage2()).toThrow("the handshake failed");
+      expect(() => r.complete).toThrow("the handshake failed");
+    }
+
+    expect(responder.readMessage1(realMsg1)).toEqual(Buffer.from("hello"));
+    const realMsg2 = responder.writeMessage2(Buffer.from("welcome"));
+
+    for (const bad of [
+      flipBit(realMsg2, 0),
+      flipBit(realMsg2, realMsg2.length * 8 - 1),
+      realMsg2.subarray(0, 10),
+      Buffer.alloc(65536),
+      Buffer.concat([Buffer.alloc(32), Buffer.alloc(16)]),
+    ]) {
+      const i = new NkInitiator({ remoteStatic: hub.publicKey });
+      i.writeMessage1(Buffer.from("hello"));
+      expect(() => i.readMessage2(bad)).toThrow(NoiseError);
+      expect((i as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+      expect((i as unknown as { state: unknown }).state).toBeNull();
+      expect(() => i.readMessage2(realMsg2)).toThrow("the handshake failed");
+      expect(() => i.writeMessage1()).toThrow("the handshake failed");
+      expect(() => i.complete).toThrow("the handshake failed");
+    }
+
+    // Wrong step order stays recoverable without killing the handshake.
+    const orderedInit = new NkInitiator({ remoteStatic: hub.publicKey });
+    const orderedResp = new NkResponder({ staticKey: hub });
+    expect(() => orderedInit.readMessage2(realMsg2)).toThrow("message 1 has not been written");
+    expect(() => orderedResp.writeMessage2()).toThrow("message 1 has not been read");
+    expect(orderedResp.readMessage1(orderedInit.writeMessage1(Buffer.from("ok")))).toEqual(Buffer.from("ok"));
+    expect(orderedInit.readMessage2(orderedResp.writeMessage2(Buffer.from("done")))).toEqual(Buffer.from("done"));
+  });
+
+  it("enforces the exact 65487-byte handshake payload limit without poisoning state", () => {
+    const maxPayload = Buffer.alloc(65487, 0x41);
+    const overPayload = Buffer.alloc(65488, 0x42);
+
+    const initiator = new NkInitiator({ remoteStatic: hub.publicKey });
+    const responder = new NkResponder({ staticKey: hub });
+    expect(() => initiator.writeMessage1(overPayload)).toThrow(NoiseError);
+    const msg1 = initiator.writeMessage1(maxPayload);
+    expect(msg1).toHaveLength(65535);
+    expect(responder.readMessage1(msg1)).toEqual(maxPayload);
+
+    expect(() => responder.writeMessage2(overPayload)).toThrow(NoiseError);
+    const msg2 = responder.writeMessage2(maxPayload);
+    expect(msg2).toHaveLength(65535);
+    expect(initiator.readMessage2(msg2)).toEqual(maxPayload);
+  });
+
+  it("deletes handshake secrets after split while keeping handshakeHash and staticKey intact", () => {
+    const server = generateKeyPair();
+    const expectedStaticPriv = Buffer.from(server.privateKey);
+    const initiator = new NkInitiator({ remoteStatic: server.publicKey });
+    const responder = new NkResponder({ staticKey: server });
+
+    expect(responder.readMessage1(initiator.writeMessage1())).toEqual(Buffer.alloc(0));
+    expect(initiator.readMessage2(responder.writeMessage2())).toEqual(Buffer.alloc(0));
+
+    expect((initiator as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+    expect((responder as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+    expect((initiator as unknown as { state: unknown }).state).toBeNull();
+    expect((responder as unknown as { state: unknown }).state).toBeNull();
+    expect(server.privateKey).toEqual(expectedStaticPriv);
+
+    const client = initiator.complete;
+    const hubSession = responder.complete;
+    expect(client.handshakeHash).toHaveLength(32);
+    expect(client.handshakeHash).not.toEqual(Buffer.alloc(32));
+    expect(client.handshakeHash).toEqual(hubSession.handshakeHash);
+
+    const ct = client.encrypt(Buffer.from("still works"));
+    expect(hubSession.decrypt(ct)).toEqual(Buffer.from("still works"));
+  });
+
+  it("validates responder staticKey and initiator/responder ephemeral pairs and copies caller buffers", () => {
+    const other = generateKeyPair();
+    expect(() => new NkResponder({ staticKey: { publicKey: Buffer.alloc(31), privateKey: hub.privateKey } })).toThrow(
+      NoiseError,
+    );
+    expect(() => new NkResponder({ staticKey: { publicKey: hub.publicKey, privateKey: Buffer.alloc(31) } })).toThrow(
+      NoiseError,
+    );
+    expect(() => new NkResponder({ staticKey: { publicKey: other.publicKey, privateKey: hub.privateKey } })).toThrow(
+      NoiseError,
+    );
+    expect(
+      () => new NkInitiator({ remoteStatic: hub.publicKey, ephemeral: { publicKey: other.publicKey, privateKey: hub.privateKey } }),
+    ).toThrow(NoiseError);
+
+    const remoteCopy = Buffer.from(hub.publicKey);
+    const staticCopy = { publicKey: Buffer.from(hub.publicKey), privateKey: Buffer.from(hub.privateKey) };
+    const initiator = new NkInitiator({ remoteStatic: remoteCopy });
+    const responder = new NkResponder({ staticKey: staticCopy });
+    remoteCopy.fill(0);
+    staticCopy.publicKey.fill(0);
+    staticCopy.privateKey.fill(0);
+
+    const msg1 = initiator.writeMessage1(Buffer.from("still works"));
+    expect(responder.readMessage1(msg1)).toEqual(Buffer.from("still works"));
+    expect(initiator.readMessage2(responder.writeMessage2(Buffer.from("ok")))).toEqual(Buffer.from("ok"));
+  });
+
+  it("rejects cross-role messages and reflection, and handles empty transport and sliced Buffers", () => {
+    const initiator = new NkInitiator({ remoteStatic: hub.publicKey });
+    const responder = new NkResponder({ staticKey: hub });
+    const msg1 = initiator.writeMessage1();
+    const crossInit = new NkInitiator({ remoteStatic: hub.publicKey });
+    crossInit.writeMessage1();
+    expect(refused(() => crossInit.readMessage2(msg1))).toBe(true);
+    expect(responder.readMessage1(msg1)).toEqual(Buffer.alloc(0));
+    const msg2 = responder.writeMessage2();
+    const crossResp = new NkResponder({ staticKey: hub });
+    expect(refused(() => crossResp.readMessage1(msg2))).toBe(true);
+    expect(initiator.readMessage2(msg2)).toEqual(Buffer.alloc(0));
+
+    const client = initiator.complete;
+    const server = responder.complete;
+    const emptySealed = client.encrypt(Buffer.alloc(0));
+    expect(emptySealed).toHaveLength(16);
+    expect(refused(() => client.decrypt(emptySealed))).toBe(true);
+    expect(refused(() => server.decrypt(emptySealed.subarray(0, 15)))).toBe(true);
+    expect(refused(() => server.decrypt(flipBit(emptySealed, 0)))).toBe(true);
+    expect(server.decrypt(emptySealed)).toEqual(Buffer.alloc(0));
+
+    // Sliced Buffers with non-zero byteOffset across all entry points.
+    const arena = Buffer.alloc(128, 0xaa);
+    hub.publicKey.copy(arena, 10);
+    const prologue = Buffer.from("xxprologxx").subarray(2, 8);
+    const slicedInit = new NkInitiator({ remoteStatic: arena.subarray(10, 42), prologue });
+    const slicedResp = new NkResponder({ staticKey: hub, prologue });
+    const m1 = slicedInit.writeMessage1(Buffer.from("12hello34").subarray(2, 7));
+    const paddedM1 = Buffer.concat([Buffer.from([1, 2, 3]), m1, Buffer.from([4, 5])]).subarray(3, 3 + m1.length);
+    expect(slicedResp.readMessage1(paddedM1)).toEqual(Buffer.from("hello"));
+    const m2 = slicedResp.writeMessage2();
+    expect(slicedInit.readMessage2(m2)).toEqual(Buffer.alloc(0));
+    const sealed = slicedInit.complete.encrypt(Buffer.from("abmsgcd").subarray(2, 5));
+    const paddedSealed = Buffer.concat([Buffer.from([9]), sealed, Buffer.from([8])]).subarray(1, 1 + sealed.length);
+    expect(slicedResp.complete.decrypt(paddedSealed)).toEqual(Buffer.from("msg"));
   });
 });

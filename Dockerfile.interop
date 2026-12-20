@@ -1,0 +1,22 @@
+FROM golang:1.24-bookworm AS go-builder
+
+WORKDIR /src
+COPY scripts/interop/go.mod scripts/interop/go.sum scripts/interop/main.go ./
+RUN CGO_ENABLED=0 go build -o /noise-interop .
+
+FROM node:26-bookworm
+
+LABEL local.repo="noise-nk" local.purpose="live Noise NK interop against Go flynn/noise" local.lifecycle="cache"
+
+ARG UID=1000
+ARG GID=1000
+
+COPY --from=go-builder /noise-interop /usr/local/bin/noise-interop
+
+RUN mkdir -p /cache/home /cache/npm /app/node_modules \
+    && chown -R ${UID}:${GID} /cache /app/node_modules
+
+ENV HOME=/cache/home \
+    npm_config_cache=/cache/npm
+
+WORKDIR /app

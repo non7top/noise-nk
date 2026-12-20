@@ -19,7 +19,8 @@ The Noise NK handshake (`Noise_NK_25519_ChaChaPoly_BLAKE2s`) on `node:crypto`, w
 | The key id and its normalisation | `src/keyId.ts` |
 | Published test vector | `test/vector.json` |
 | Seeded transcripts made by the Python `noiseprotocol` package (generated, do not edit by hand) | `test/differential.json`, `scripts/gen-differential.py` |
-| Differential replay; bit-flip, truncation, garbage and reordering tests | `src/differential.test.ts`, `src/robustness.test.ts` |
+| Differential replay; primitive KATs; bit-flip, truncation, garbage and reordering tests | `src/differential.test.ts`, `src/primitives.test.ts`, `src/robustness.test.ts` |
+| Live cross-implementation interop against Go `flynn/noise` | `Dockerfile.interop`, `scripts/interop/`, `scripts/interop.mjs` |
 
 `dist/` is generated and git-ignored. After changing `scripts/gen-differential.py`, run `make fixtures` and commit the result; CI regenerates the file and fails on any difference.
 
@@ -37,16 +38,17 @@ make test       # vitest
 make check      # all three
 make build      # tsc to dist/
 make smoke      # install the packed tarball in an empty project and run a handshake
+make interop    # run live Noise NK interop tests against Go flynn/noise
 make fixtures   # regenerate test/differential.json in a Python container
 ```
 
-Pass `RUN_FLAGS=-T` when there is no terminal.
+Pass `RUN_FLAGS=-T` when there is no terminal, and `NODE_VERSION=22.13.0` to test the minimum Node floor.
 
 ## Commits, PRs, CI
 
 - Conventional Commits; the scope names the area (`fix(keyid):`), never the product. Dependabot uses `deps`.
 - Merge commits only, and a PR is required on `master`. release-please reads every commit that lands, so each one must conform; CI checks the PR title and every commit.
-- Workflows in `.github/workflows`: `build` (lint, typecheck, test), `pre-commit`, `lint` (shared actionlint), `conventional-commits`, `release-please`, `release-please-preview`, `release` (npm publish).
+- Workflows in `.github/workflows`: `build` (lint, typecheck, test on Node 22.13.0 and 26, plus smoke, Go interop and fixture drift on 26), `pre-commit`, `lint` (shared actionlint), `conventional-commits`, `release-please`, `release-please-preview`, `release` (npm publish).
 - Repo settings are declarative in `.github/repo-config.json`; `gh repo-config push --dry-run` printing "No changes" is the drift check.
 - Test a workflow with `act` on a throwaway copy of the repo, never with `--bind` on the working tree: the checkout step can delete the tree.
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateKeyPair, keyId, matchesKeyId, normalizeKeyId } from "./index.js";
+import { generateKeyPair, keyId, matchesKeyId, NoiseError, normalizeKeyId } from "./index.js";
 
 describe("keyId", () => {
   it("is three groups of four characters from the unambiguous alphabet", () => {
@@ -16,6 +16,12 @@ describe("keyId", () => {
   it("is the first 60 bits of the BLAKE2s hash of a known key", () => {
     // blake2s of 32 zero bytes starts 320b5ea99e653bc; expected value computed with a separate Python implementation.
     expect(keyId(Buffer.alloc(32))).toBe("685N-XACY-CMXW");
+  });
+
+  it("rejects wrong-length keys", () => {
+    expect(() => keyId(Buffer.alloc(0))).toThrow(NoiseError);
+    expect(() => keyId(Buffer.alloc(31))).toThrow(NoiseError);
+    expect(() => keyId(Buffer.alloc(44))).toThrow(NoiseError);
   });
 });
 
@@ -52,5 +58,8 @@ describe("matchesKeyId", () => {
     expect(matchesKeyId(key, keyId(other))).toBe(false);
     expect(matchesKeyId(key, changed)).toBe(false);
     expect(matchesKeyId(key, "not an id")).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(0), id)).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(31), id)).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(44), id)).toBe(false);
   });
 });

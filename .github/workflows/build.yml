@@ -14,9 +14,14 @@ concurrency:
 
 jobs:
   check:
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22.13.0", "26"]
     runs-on: ubuntu-latest
     env:
       RUN_FLAGS: -T
+      NODE_VERSION: ${{ matrix.node-version }}
     steps:
       - uses: actions/checkout@v7
 
@@ -30,9 +35,15 @@ jobs:
         run: make check
 
       - name: Install the packed tarball and run a handshake
+        if: matrix.node-version == '26'
         run: make smoke
 
+      - name: Live interop against Go flynn/noise
+        if: matrix.node-version == '26'
+        run: make interop
+
       - name: The differential fixtures match what the Python reference generates
+        if: matrix.node-version == '26'
         run: |
           make fixtures
           git diff --exit-code -- test/differential.json
