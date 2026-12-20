@@ -44,14 +44,22 @@ export interface InitiatorOptions {
   /** The hub's public key, already pinned by the user. */
   remoteStatic: Buffer;
   prologue?: Buffer;
-  /** For test vectors only. */
+  /**
+   * For test vectors only. Never set this in production: a reused ephemeral key
+   * repeats the message-1 key and nonce, and Noise spec section 14 states
+   * ephemeral keys must never be reused.
+   */
   ephemeral?: KeyPair;
 }
 
 export interface ResponderOptions {
   staticKey: KeyPair;
   prologue?: Buffer;
-  /** For test vectors only. */
+  /**
+   * For test vectors only. Never set this in production: a reused ephemeral key
+   * repeats the message-1 key and nonce, and Noise spec section 14 states
+   * ephemeral keys must never be reused.
+   */
   ephemeral?: KeyPair;
 }
 
