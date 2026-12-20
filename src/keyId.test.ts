@@ -58,6 +58,8 @@ describe("matchesKeyId", () => {
     expect(matchesKeyId(key, keyId(other))).toBe(false);
     expect(matchesKeyId(key, changed)).toBe(false);
     expect(matchesKeyId(key, "not an id")).toBe(false);
-    expect(() => matchesKeyId(Buffer.alloc(31), id)).toThrow(NoiseError);
+    expect(matchesKeyId(Buffer.alloc(0), id)).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(31), id)).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(44), id)).toBe(false);
   });
 });

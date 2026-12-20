@@ -34,7 +34,7 @@ export function normalizeKeyId(text: string): string | null {
 /** Whether the typed id belongs to this public key. */
 export function matchesKeyId(publicKey: Buffer, typed: string): boolean {
   if (publicKey.length !== DHLEN) {
-    throw new NoiseError("a public key is 32 bytes");
+    return false;
   }
   const wanted = normalizeKeyId(typed);
   if (wanted === null) {

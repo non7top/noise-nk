@@ -191,10 +191,13 @@ describe("the key id", () => {
     expect(ids.size).toBe(300);
   });
 
-  it("rejects non-32-byte public keys with NoiseError", () => {
+  it("rejects non-32-byte public keys", () => {
     expect(() => keyId(Buffer.alloc(0))).toThrow(NoiseError);
     expect(() => keyId(Buffer.alloc(31))).toThrow(NoiseError);
-    expect(() => matchesKeyId(Buffer.alloc(44), "0000-0000-0000")).toThrow(NoiseError);
+    expect(() => keyId(Buffer.alloc(44))).toThrow(NoiseError);
+    expect(matchesKeyId(Buffer.alloc(0), "0000-0000-0000")).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(31), "0000-0000-0000")).toBe(false);
+    expect(matchesKeyId(Buffer.alloc(44), "0000-0000-0000")).toBe(false);
   });
 
   it("rejects any single-character change", () => {
