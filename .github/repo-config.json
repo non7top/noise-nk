@@ -34,8 +34,8 @@
       "chacha20-poly1305",
       "cryptography",
       "handshake",
-      "noise-protocol",
       "nodejs",
+      "noise-protocol",
       "typescript",
       "x25519"
     ]
