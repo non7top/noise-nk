@@ -57,7 +57,7 @@ The test suite reproduces the published cacophony test vector for this protocol 
 
 ## Not included
 
-Only this one pattern and cipher suite. No rekeying, no pre-shared keys, no other patterns, no stream or socket wrapper. Secret keys live in ordinary `Buffer`s and are not zeroed. The code has not been audited.
+Only this one pattern and cipher suite. No rekeying, no pre-shared keys, no other patterns, no stream or socket wrapper. Secret keys live in ordinary `Buffer`s; only the ephemeral private key, handshake chaining/cipher keys and (after `session.close()`) transport keys are zeroed, not the long-lived static key you pass in. The code has not been audited.
 
 ## Verify a release
 
