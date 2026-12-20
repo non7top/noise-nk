@@ -200,6 +200,17 @@ describe("the key id", () => {
     expect(matchesKeyId(Buffer.alloc(44), "0000-0000-0000")).toBe(false);
   });
 
+  it("does not match a key from text that only upper-cases to its id", () => {
+    const key = Buffer.alloc(32);
+    let counter = 0;
+    while (!keyId(key).includes("SS")) {
+      key.writeUInt32BE(++counter, 0);
+    }
+    const id = keyId(key);
+    expect(matchesKeyId(key, id)).toBe(true);
+    expect(matchesKeyId(key, id.replace("SS", String.fromCodePoint(0xdf)))).toBe(false);
+  });
+
   it("rejects any single-character change", () => {
     const key = generateKeyPair().publicKey;
     const id = keyId(key);
