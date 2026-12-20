@@ -437,4 +437,57 @@ describe("handshake state isolation and input validation", () => {
     expect((badResp as unknown as { staticKey: KeyPair }).staticKey.privateKey).toEqual(Buffer.alloc(32));
     expect(server.privateKey).toEqual(expectedStaticPriv);
   });
+
+  it("rejects non-Uint8Array runtime inputs with NoiseError without poisoning state, and accepts plain Uint8Array", () => {
+    const str32 = "\u00e9".repeat(32);
+    const str48 = "a".repeat(48);
+    expect(() => new NkInitiator(null as unknown as { remoteStatic: Buffer })).toThrow(NoiseError);
+    expect(() => new NkInitiator({ remoteStatic: str32 as unknown as Buffer })).toThrow(NoiseError);
+    expect(() => new NkInitiator({ remoteStatic: hub.publicKey, prologue: "hi" as unknown as Buffer })).toThrow(NoiseError);
+    expect(() => new NkInitiator({ remoteStatic: hub.publicKey, ephemeral: null as unknown as KeyPair })).toThrow(NoiseError);
+    expect(() => new NkResponder(null as unknown as { staticKey: KeyPair })).toThrow(NoiseError);
+    expect(() => new NkResponder({ staticKey: null as unknown as KeyPair })).toThrow(NoiseError);
+    expect(() => new NkResponder({ staticKey: { publicKey: str32 as unknown as Buffer, privateKey: hub.privateKey } })).toThrow(
+      NoiseError,
+    );
+    expect(() => new NkResponder({ staticKey: hub, prologue: "hi" as unknown as Buffer })).toThrow(NoiseError);
+    expect(() => new NkResponder({ staticKey: hub, ephemeral: null as unknown as KeyPair })).toThrow(NoiseError);
+
+    const initiator = new NkInitiator({ remoteStatic: hub.publicKey });
+    const responder = new NkResponder({ staticKey: hub });
+    expect(() => initiator.writeMessage1("hi" as unknown as Buffer)).toThrow(NoiseError);
+    const m1 = initiator.writeMessage1(Buffer.from("ok"));
+    expect(() => responder.readMessage1(str48 as unknown as Buffer)).toThrow(NoiseError);
+    expect(responder.readMessage1(m1)).toEqual(Buffer.from("ok"));
+    expect(() => responder.writeMessage2("hi" as unknown as Buffer)).toThrow(NoiseError);
+    const m2 = responder.writeMessage2(Buffer.from("done"));
+    expect(() => initiator.readMessage2(str48 as unknown as Buffer)).toThrow(NoiseError);
+    expect(initiator.readMessage2(m2)).toEqual(Buffer.from("done"));
+
+    const client = initiator.complete;
+    const server = responder.complete;
+    expect(() => client.encrypt("\u00e9".repeat(65519) as unknown as Buffer)).toThrow(NoiseError);
+    expect(() => server.decrypt(str48 as unknown as Buffer)).toThrow(NoiseError);
+    expect(server.decrypt(client.encrypt(Buffer.from("in sync")))).toEqual(Buffer.from("in sync"));
+
+    // Plain (non-Buffer) Uint8Array views including non-zero byteOffset work across nk entry points.
+    const raw = new Uint8Array(96);
+    raw.set(hub.publicKey, 8);
+    const u8Static = raw.subarray(8, 40);
+    const u8Prologue = new Uint8Array([1, 2, 3, 4]).subarray(1, 3);
+    const u8Init = new NkInitiator({ remoteStatic: u8Static as Buffer, prologue: u8Prologue as Buffer });
+    const u8Resp = new NkResponder({
+      staticKey: {
+        publicKey: new Uint8Array(hub.publicKey) as Buffer,
+        privateKey: new Uint8Array(hub.privateKey) as Buffer,
+      },
+      prologue: u8Prologue as Buffer,
+    });
+    const u8M1 = u8Init.writeMessage1(new Uint8Array([10, 20]) as Buffer);
+    expect(u8Resp.readMessage1(new Uint8Array(u8M1) as Buffer)).toEqual(Buffer.from([10, 20]));
+    const u8M2 = u8Resp.writeMessage2(new Uint8Array([30, 40]) as Buffer);
+    expect(u8Init.readMessage2(new Uint8Array(u8M2) as Buffer)).toEqual(Buffer.from([30, 40]));
+    const u8Sealed = u8Init.complete.encrypt(new Uint8Array([50, 60]) as Buffer);
+    expect(u8Resp.complete.decrypt(new Uint8Array(u8Sealed) as Buffer)).toEqual(Buffer.from([50, 60]));
+  });
 });

@@ -16,6 +16,13 @@ export const PROTOCOL_NAME = "Noise_NK_25519_ChaChaPoly_BLAKE2s";
 
 const EMPTY = Buffer.alloc(0);
 
+function asBuffer(value: unknown, label: string): Buffer {
+  if (!(value instanceof Uint8Array)) {
+    throw new NoiseError(`${label} must be a Buffer or Uint8Array`);
+  }
+  return Buffer.isBuffer(value) ? value : Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+}
+
 /** Keys for the two directions once the handshake is done. Messages carry no associated data. */
 export class Session {
   constructor(
@@ -26,11 +33,11 @@ export class Session {
   ) {}
 
   encrypt(plaintext: Buffer): Buffer {
-    return this.sending.encrypt(EMPTY, plaintext);
+    return this.sending.encrypt(EMPTY, asBuffer(plaintext, "plaintext"));
   }
 
   decrypt(ciphertext: Buffer): Buffer {
-    return this.receiving.decrypt(EMPTY, ciphertext);
+    return this.receiving.decrypt(EMPTY, asBuffer(ciphertext, "ciphertext"));
   }
 
   /** Zero the transport keys and reject further messages. */
@@ -80,11 +87,16 @@ function checkSize(message: Buffer): void {
 }
 
 function validateKeyPair(pair: KeyPair, role: string): KeyPair {
-  if (pair.privateKey.length !== DHLEN || pair.publicKey.length !== DHLEN) {
+  if (!pair || typeof pair !== "object") {
+    throw new NoiseError(`${role} key pair must be an object with 32-byte keys`);
+  }
+  const privateKey = asBuffer(pair.privateKey, `${role} private key`);
+  const publicKey = asBuffer(pair.publicKey, `${role} public key`);
+  if (privateKey.length !== DHLEN || publicKey.length !== DHLEN) {
     throw new NoiseError(`${role} key pair must be 32 bytes each`);
   }
-  const derived = keyPairFromPrivate(pair.privateKey);
-  if (!crypto.timingSafeEqual(derived.publicKey, pair.publicKey)) {
+  const derived = keyPairFromPrivate(privateKey);
+  if (!crypto.timingSafeEqual(derived.publicKey, publicKey)) {
     throw new NoiseError(`${role} public key does not match private key`);
   }
   return derived;
@@ -108,12 +120,17 @@ export class NkInitiator {
   private session: Session | null = null;
 
   constructor(options: InitiatorOptions) {
-    if (options.remoteStatic.length !== DHLEN) {
+    if (!options || typeof options !== "object") {
+      throw new NoiseError("initiator options must be an object");
+    }
+    const remoteStatic = asBuffer(options.remoteStatic, "remoteStatic");
+    if (remoteStatic.length !== DHLEN) {
       throw new NoiseError("the hub's public key is 32 bytes");
     }
-    this.remoteStatic = Buffer.from(options.remoteStatic);
-    this.state = start(options.prologue, this.remoteStatic);
-    this.e = options.ephemeral ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
+    const prologue = options.prologue === undefined ? undefined : asBuffer(options.prologue, "prologue");
+    this.remoteStatic = Buffer.from(remoteStatic);
+    this.state = start(prologue, this.remoteStatic);
+    this.e = options.ephemeral !== undefined ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
   }
 
   private fail(): void {
@@ -131,14 +148,15 @@ export class NkInitiator {
     if (this.step !== "start" || !this.state) {
       throw new NoiseError("message 1 was already written");
     }
-    if (payload.length > MAX_HANDSHAKE_PAYLOAD) {
+    const data = asBuffer(payload, "payload");
+    if (data.length > MAX_HANDSHAKE_PAYLOAD) {
       throw new NoiseError("handshake message too long");
     }
     const next = this.state.clone();
     try {
       next.mixHash(this.e.publicKey);
       mixDh(next, this.e.privateKey, this.remoteStatic);
-      const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
+      const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(data)]);
       checkSize(message);
       this.state.destroy();
       this.state = next;
@@ -162,17 +180,18 @@ export class NkInitiator {
     if (this.step !== "sent" || !this.state) {
       throw new NoiseError("message 1 has not been written");
     }
+    const input = asBuffer(message, "message");
     let next: SymmetricState | null = null;
     try {
-      checkSize(message);
-      if (message.length < MIN_HANDSHAKE_MESSAGE) {
+      checkSize(input);
+      if (input.length < MIN_HANDSHAKE_MESSAGE) {
         throw new NoiseError("handshake message too short");
       }
       next = this.state.clone();
-      const re = message.subarray(0, DHLEN);
+      const re = input.subarray(0, DHLEN);
       next.mixHash(re);
       mixDh(next, this.e.privateKey, re);
-      const payload = next.decryptAndHash(message.subarray(DHLEN));
+      const payload = next.decryptAndHash(input.subarray(DHLEN));
       const [sending, receiving] = next.split();
       const handshakeHash = Buffer.from(next.h);
       this.e.privateKey.fill(0);
@@ -210,15 +229,19 @@ export class NkResponder {
   private session: Session | null = null;
 
   constructor(options: ResponderOptions) {
+    if (!options || typeof options !== "object") {
+      throw new NoiseError("responder options must be an object");
+    }
+    const prologue = options.prologue === undefined ? undefined : asBuffer(options.prologue, "prologue");
     const staticKey = validateKeyPair(options.staticKey, "static");
     try {
-      this.e = options.ephemeral ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
+      this.e = options.ephemeral !== undefined ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
     } catch (error) {
       staticKey.privateKey.fill(0);
       throw error;
     }
     this.staticKey = staticKey;
-    this.state = start(options.prologue, this.staticKey.publicKey);
+    this.state = start(prologue, this.staticKey.publicKey);
   }
 
   private fail(): void {
@@ -238,17 +261,18 @@ export class NkResponder {
     if (this.step !== "start" || !this.state) {
       throw new NoiseError("message 1 was already read");
     }
+    const input = asBuffer(message, "message");
     let next: SymmetricState | null = null;
     try {
-      checkSize(message);
-      if (message.length < MIN_HANDSHAKE_MESSAGE) {
+      checkSize(input);
+      if (input.length < MIN_HANDSHAKE_MESSAGE) {
         throw new NoiseError("handshake message too short");
       }
       next = this.state.clone();
-      const re = Buffer.from(message.subarray(0, DHLEN));
+      const re = Buffer.from(input.subarray(0, DHLEN));
       next.mixHash(re);
       mixDh(next, this.staticKey.privateKey, re);
-      const payload = next.decryptAndHash(message.subarray(DHLEN));
+      const payload = next.decryptAndHash(input.subarray(DHLEN));
       this.staticKey.privateKey.fill(0);
       this.re = re;
       this.state.destroy();
@@ -273,14 +297,15 @@ export class NkResponder {
     if (this.step !== "read" || !this.state) {
       throw new NoiseError("message 1 has not been read");
     }
-    if (payload.length > MAX_HANDSHAKE_PAYLOAD) {
+    const data = asBuffer(payload, "payload");
+    if (data.length > MAX_HANDSHAKE_PAYLOAD) {
       throw new NoiseError("handshake message too long");
     }
     const next = this.state.clone();
     try {
       next.mixHash(this.e.publicKey);
       mixDh(next, this.e.privateKey, this.re);
-      const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
+      const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(data)]);
       checkSize(message);
       const [receiving, sending] = next.split();
       const handshakeHash = Buffer.from(next.h);
