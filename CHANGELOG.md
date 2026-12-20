@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/non7top/noise-nk/compare/v0.1.1...v0.1.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* **release:** publish the tarball with a leading ./ ([1e90d3c](https://github.com/non7top/noise-nk/commit/1e90d3c2bf62e060d73cac1541c86df65ac489bb))
+* **release:** publish the tarball with a leading ./ so npm does not read it as a git repo ([ebb3124](https://github.com/non7top/noise-nk/commit/ebb3124f0e48c614c4dbf77fec736858c416300e))
+
 ## [0.1.1](https://github.com/non7top/noise-nk/compare/v0.1.0...v0.1.1) (2026-12-20)
 
 
