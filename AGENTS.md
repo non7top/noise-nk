@@ -6,6 +6,7 @@ The Noise NK handshake (`Noise_NK_25519_ChaChaPoly_BLAKE2s`) on `node:crypto`, w
 
 - No runtime dependencies and no native modules: only `node:crypto`. Adding one needs a reason that beats that.
 - Any change to the handshake or the ciphers must keep the cacophony test vector in `test/vector.json` passing. A reference value for a new test comes from a separate implementation (Python `hashlib` was used for the key id), never from the code under test.
+- A new failure path gets a case in `src/robustness.test.ts`. Before trusting a new test, break the code on purpose and check the test fails.
 - A failed decrypt must not advance the nonce. A peer-controlled failure throws `NoiseError`, never a raw OpenSSL error.
 - Comments are rare: why, not what, one line.
 
@@ -17,8 +18,10 @@ The Noise NK handshake (`Noise_NK_25519_ChaChaPoly_BLAKE2s`) on `node:crypto`, w
 | The NK initiator, responder and session | `src/nk.ts` |
 | The key id and its normalisation | `src/keyId.ts` |
 | Published test vector | `test/vector.json` |
+| Seeded transcripts made by the Python `noiseprotocol` package (generated, do not edit by hand) | `test/differential.json`, `scripts/gen-differential.py` |
+| Differential replay; bit-flip, truncation, garbage and reordering tests | `src/differential.test.ts`, `src/robustness.test.ts` |
 
-`dist/` is generated and git-ignored.
+`dist/` is generated and git-ignored. After changing `scripts/gen-differential.py`, run `make fixtures` and commit the result; CI regenerates the file and fails on any difference.
 
 ## Build, test, lint
 
@@ -33,6 +36,8 @@ make typecheck  # tsc --noEmit
 make test       # vitest
 make check      # all three
 make build      # tsc to dist/
+make smoke      # install the packed tarball in an empty project and run a handshake
+make fixtures   # regenerate test/differential.json in a Python container
 ```
 
 Pass `RUN_FLAGS=-T` when there is no terminal.
