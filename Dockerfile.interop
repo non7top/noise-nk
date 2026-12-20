@@ -1,8 +1,8 @@
 FROM golang:1.24-bookworm AS go-builder
 
 WORKDIR /src
-COPY scripts/interop/go.mod scripts/interop/main.go ./
-RUN go mod tidy && CGO_ENABLED=0 go build -o /noise-interop .
+COPY scripts/interop/go.mod scripts/interop/go.sum scripts/interop/main.go ./
+RUN CGO_ENABLED=0 go build -o /noise-interop .
 
 FROM node:26-bookworm
 
