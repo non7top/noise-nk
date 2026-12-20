@@ -46,6 +46,7 @@ The two handshake messages and every sealed message are plain buffers. Moving th
 
 - Message 1 only decrypts for a server that holds the key the client pinned; any other server fails with `NoiseError`.
 - Altered, replayed, reordered, truncated and oversize messages are refused, and a failed decrypt does not advance the counter.
+- A failed handshake read or oversize handshake payload (limit 65487 bytes) leaves `NkInitiator` and `NkResponder` uncorrupted so the genuine message still succeeds afterward; key pairs are validated to be 32-byte matching X25519 keys.
 - A low-order or malformed peer public key is refused.
 - `prologue` is mixed into the handshake on both sides; use it to bind the session to something both ends know (a protocol name and version, for example). A mismatch fails the handshake.
 - `session.handshakeHash` is the same on both sides and can be compared out of band.
