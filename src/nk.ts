@@ -1,12 +1,15 @@
+import crypto from "node:crypto";
 import {
   type CipherState,
   DHLEN,
   dh,
   generateKeyPair,
   type KeyPair,
+  keyPairFromPrivate,
   MAX_MESSAGE,
   NoiseError,
   SymmetricState,
+  TAGLEN,
 } from "./primitives.js";
 
 export const PROTOCOL_NAME = "Noise_NK_25519_ChaChaPoly_BLAKE2s";
@@ -53,25 +56,40 @@ function start(prologue: Buffer | undefined, responderStatic: Buffer): Symmetric
   return state;
 }
 
+const MAX_HANDSHAKE_PAYLOAD = MAX_MESSAGE - DHLEN - TAGLEN;
+
 function checkSize(message: Buffer): void {
   if (message.length > MAX_MESSAGE) {
     throw new NoiseError("handshake message too long");
   }
 }
 
+function validateKeyPair(pair: KeyPair, role: string): KeyPair {
+  if (pair.privateKey.length !== DHLEN || pair.publicKey.length !== DHLEN) {
+    throw new NoiseError(`${role} key pair must be 32 bytes each`);
+  }
+  const derived = keyPairFromPrivate(pair.privateKey);
+  if (!crypto.timingSafeEqual(derived.publicKey, pair.publicKey)) {
+    throw new NoiseError(`${role} public key does not match private key`);
+  }
+  return derived;
+}
+
 /** The client side: anonymous, and it knows the hub's static key beforehand. */
 export class NkInitiator {
-  private readonly state: SymmetricState;
+  private state: SymmetricState;
+  private readonly remoteStatic: Buffer;
   private readonly e: KeyPair;
   private step: "start" | "sent" | "done" = "start";
   private session: Session | null = null;
 
-  constructor(private readonly options: InitiatorOptions) {
+  constructor(options: InitiatorOptions) {
     if (options.remoteStatic.length !== DHLEN) {
       throw new NoiseError("the hub's public key is 32 bytes");
     }
-    this.state = start(options.prologue, options.remoteStatic);
-    this.e = options.ephemeral ?? generateKeyPair();
+    this.remoteStatic = Buffer.from(options.remoteStatic);
+    this.state = start(options.prologue, this.remoteStatic);
+    this.e = options.ephemeral ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
   }
 
   /** -> e, es */
@@ -79,10 +97,15 @@ export class NkInitiator {
     if (this.step !== "start") {
       throw new NoiseError("message 1 was already written");
     }
-    this.state.mixHash(this.e.publicKey);
-    this.state.mixKey(dh(this.e.privateKey, this.options.remoteStatic));
-    const message = Buffer.concat([this.e.publicKey, this.state.encryptAndHash(payload)]);
+    if (payload.length > MAX_HANDSHAKE_PAYLOAD) {
+      throw new NoiseError("handshake message too long");
+    }
+    const next = this.state.clone();
+    next.mixHash(this.e.publicKey);
+    next.mixKey(dh(this.e.privateKey, this.remoteStatic));
+    const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
     checkSize(message);
+    this.state = next;
     this.step = "sent";
     return message;
   }
@@ -96,12 +119,14 @@ export class NkInitiator {
     if (message.length < DHLEN) {
       throw new NoiseError("handshake message too short");
     }
+    const next = this.state.clone();
     const re = message.subarray(0, DHLEN);
-    this.state.mixHash(re);
-    this.state.mixKey(dh(this.e.privateKey, re));
-    const payload = this.state.decryptAndHash(message.subarray(DHLEN));
-    const [sending, receiving] = this.state.split();
-    this.session = new Session(sending, receiving, this.state.h);
+    next.mixHash(re);
+    next.mixKey(dh(this.e.privateKey, re));
+    const payload = next.decryptAndHash(message.subarray(DHLEN));
+    const [sending, receiving] = next.split();
+    this.state = next;
+    this.session = new Session(sending, receiving, next.h);
     this.step = "done";
     return payload;
   }
@@ -116,15 +141,17 @@ export class NkInitiator {
 
 /** The hub side: it holds the static key, and learns nothing about the client. */
 export class NkResponder {
-  private readonly state: SymmetricState;
+  private state: SymmetricState;
+  private readonly staticKey: KeyPair;
   private readonly e: KeyPair;
   private step: "start" | "read" | "done" = "start";
   private re: Buffer = EMPTY;
   private session: Session | null = null;
 
-  constructor(private readonly options: ResponderOptions) {
-    this.state = start(options.prologue, options.staticKey.publicKey);
-    this.e = options.ephemeral ?? generateKeyPair();
+  constructor(options: ResponderOptions) {
+    this.staticKey = validateKeyPair(options.staticKey, "static");
+    this.state = start(options.prologue, this.staticKey.publicKey);
+    this.e = options.ephemeral ? validateKeyPair(options.ephemeral, "ephemeral") : generateKeyPair();
   }
 
   /** -> e, es; returns the client's payload. Fails if the client was not talking to this key. */
@@ -136,10 +163,13 @@ export class NkResponder {
     if (message.length < DHLEN) {
       throw new NoiseError("handshake message too short");
     }
-    this.re = Buffer.from(message.subarray(0, DHLEN));
-    this.state.mixHash(this.re);
-    this.state.mixKey(dh(this.options.staticKey.privateKey, this.re));
-    const payload = this.state.decryptAndHash(message.subarray(DHLEN));
+    const next = this.state.clone();
+    const re = Buffer.from(message.subarray(0, DHLEN));
+    next.mixHash(re);
+    next.mixKey(dh(this.staticKey.privateKey, re));
+    const payload = next.decryptAndHash(message.subarray(DHLEN));
+    this.re = re;
+    this.state = next;
     this.step = "read";
     return payload;
   }
@@ -149,12 +179,17 @@ export class NkResponder {
     if (this.step !== "read") {
       throw new NoiseError("message 1 has not been read");
     }
-    this.state.mixHash(this.e.publicKey);
-    this.state.mixKey(dh(this.e.privateKey, this.re));
-    const message = Buffer.concat([this.e.publicKey, this.state.encryptAndHash(payload)]);
+    if (payload.length > MAX_HANDSHAKE_PAYLOAD) {
+      throw new NoiseError("handshake message too long");
+    }
+    const next = this.state.clone();
+    next.mixHash(this.e.publicKey);
+    next.mixKey(dh(this.e.privateKey, this.re));
+    const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
     checkSize(message);
-    const [receiving, sending] = this.state.split();
-    this.session = new Session(sending, receiving, this.state.h);
+    const [receiving, sending] = next.split();
+    this.state = next;
+    this.session = new Session(sending, receiving, next.h);
     this.step = "done";
     return message;
   }

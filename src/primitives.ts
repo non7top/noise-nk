@@ -29,6 +29,9 @@ export function generateKeyPair(): KeyPair {
 }
 
 export function dh(privateKey: Buffer, publicKey: Buffer): Buffer {
+  if (privateKey.length !== DHLEN) {
+    throw new NoiseError("a private key is 32 bytes");
+  }
   if (publicKey.length !== DHLEN) {
     throw new NoiseError("a public key is 32 bytes");
   }
@@ -84,6 +87,12 @@ export class CipherState {
     return this.key !== null;
   }
 
+  clone(): CipherState {
+    const copy = new CipherState(this.key);
+    copy.nonce = this.nonce;
+    return copy;
+  }
+
   private iv(): Buffer {
     if (this.nonce === MAX_NONCE) {
       throw new NoiseError("nonce space exhausted; start a new session");
@@ -95,6 +104,9 @@ export class CipherState {
 
   encrypt(ad: Buffer, plaintext: Buffer): Buffer {
     if (!this.key) {
+      if (plaintext.length > MAX_MESSAGE) {
+        throw new NoiseError("message too long");
+      }
       return plaintext;
     }
     if (plaintext.length + TAGLEN > MAX_MESSAGE) {
@@ -109,6 +121,9 @@ export class CipherState {
 
   decrypt(ad: Buffer, ciphertext: Buffer): Buffer {
     if (!this.key) {
+      if (ciphertext.length > MAX_MESSAGE) {
+        throw new NoiseError("bad message length");
+      }
       return ciphertext;
     }
     if (ciphertext.length < TAGLEN || ciphertext.length > MAX_MESSAGE) {
@@ -132,12 +147,23 @@ export class CipherState {
 export class SymmetricState {
   h: Buffer;
   private ck: Buffer;
-  private cipher = new CipherState(null);
+  private cipher: CipherState;
 
-  constructor(protocolName: string) {
-    const name = Buffer.from(protocolName, "ascii");
-    this.h = name.length <= 32 ? Buffer.concat([name, Buffer.alloc(32 - name.length)]) : blake2s(name);
-    this.ck = this.h;
+  constructor(init: string | { h: Buffer; ck: Buffer; cipher: CipherState }) {
+    if (typeof init === "string") {
+      const name = Buffer.from(init, "ascii");
+      this.h = name.length <= 32 ? Buffer.concat([name, Buffer.alloc(32 - name.length)]) : blake2s(name);
+      this.ck = Buffer.from(this.h);
+      this.cipher = new CipherState(null);
+    } else {
+      this.h = Buffer.from(init.h);
+      this.ck = Buffer.from(init.ck);
+      this.cipher = init.cipher.clone();
+    }
+  }
+
+  clone(): SymmetricState {
+    return new SymmetricState({ h: this.h, ck: this.ck, cipher: this.cipher });
   }
 
   mixHash(data: Buffer): void {
