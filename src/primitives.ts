@@ -166,6 +166,7 @@ export class SymmetricState {
   h: Buffer;
   private ck: Buffer;
   private cipher: CipherState;
+  private destroyed = false;
 
   constructor(init: string | { h: Buffer; ck: Buffer; cipher: CipherState }) {
     if (typeof init === "string") {
@@ -180,15 +181,24 @@ export class SymmetricState {
     }
   }
 
+  private assertLive(): void {
+    if (this.destroyed) {
+      throw new NoiseError("symmetric state destroyed");
+    }
+  }
+
   clone(): SymmetricState {
+    this.assertLive();
     return new SymmetricState({ h: this.h, ck: this.ck, cipher: this.cipher });
   }
 
   mixHash(data: Buffer): void {
+    this.assertLive();
     this.h = blake2s(this.h, data);
   }
 
   mixKey(input: Buffer): void {
+    this.assertLive();
     const [ck, key] = hkdf2(this.ck, input);
     this.ck.fill(0);
     this.ck = ck;
@@ -199,21 +209,25 @@ export class SymmetricState {
   destroy(): void {
     this.ck.fill(0);
     this.cipher.destroy();
+    this.destroyed = true;
   }
 
   encryptAndHash(plaintext: Buffer): Buffer {
+    this.assertLive();
     const ciphertext = this.cipher.encrypt(this.h, plaintext);
     this.mixHash(ciphertext);
     return ciphertext;
   }
 
   decryptAndHash(ciphertext: Buffer): Buffer {
+    this.assertLive();
     const plaintext = this.cipher.decrypt(this.h, ciphertext);
     this.mixHash(ciphertext);
     return plaintext;
   }
 
   split(): [CipherState, CipherState] {
+    this.assertLive();
     const [first, second] = hkdf2(this.ck, EMPTY);
     return [new CipherState(first), new CipherState(second)];
   }

@@ -198,4 +198,18 @@ describe("SymmetricState", () => {
     expect((short as unknown as { ck: Buffer }).ck).toEqual(Buffer.alloc(32));
     expect(() => short.encryptAndHash(Buffer.from("after destroy"))).toThrow(NoiseError);
   });
+
+  it("refuses every operation after destroy, and destroy can be repeated", () => {
+    const state = new SymmetricState("Noise_NK_short");
+    state.mixKey(Buffer.alloc(32, 7));
+    state.destroy();
+    state.destroy();
+
+    expect(() => state.mixHash(Buffer.from("x"))).toThrow(NoiseError);
+    expect(() => state.mixKey(Buffer.alloc(32, 1))).toThrow(NoiseError);
+    expect(() => state.encryptAndHash(Buffer.from("x"))).toThrow(NoiseError);
+    expect(() => state.decryptAndHash(Buffer.alloc(16))).toThrow(NoiseError);
+    expect(() => state.split()).toThrow(NoiseError);
+    expect(() => state.clone()).toThrow(NoiseError);
+  });
 });
