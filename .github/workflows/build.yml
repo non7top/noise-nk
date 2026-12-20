@@ -31,3 +31,8 @@ jobs:
 
       - name: Install the packed tarball and run a handshake
         run: make smoke
+
+      - name: The differential fixtures match what the Python reference generates
+        run: |
+          make fixtures
+          git diff --exit-code -- test/differential.json
