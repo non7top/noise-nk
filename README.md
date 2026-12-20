@@ -48,7 +48,7 @@ The two handshake messages and every sealed message are plain buffers. Moving th
 - Altered, truncated and oversize messages are refused, and replayed or reordered transport messages are refused; a failed decrypt does not advance the counter.
 - Handshake instances are one per connection: any peer-controlled failure on `readMessage1` or `readMessage2` fails closed (zeroes ephemeral/handshake secrets and rejects every later call with `NoiseError`), while oversize handshake payloads (limit 65487 bytes) are rejected before modifying state; key pairs are validated to be 32-byte matching X25519 keys.
 - Message 1 payload security (Noise NK, spec section 7.7): a message 1 payload is not sender-authenticated, can be replayed across connections because `NkResponder` keeps no cross-session state, and has only sender-compromise forward secrecy; prefer an empty message 1 payload or add application-level anti-replay.
-- Ephemeral secrets and handshake chaining keys are zeroed after `split()` (and `session.close()` zeroes the transport keys). Never pass the `ephemeral` option in production: a reused ephemeral key repeats the message-1 key and nonce (spec section 14).
+- Ephemeral secrets, the responder's internal static key copy, DH shared secrets and handshake chaining keys are zeroed once no longer needed (and `session.close()` zeroes the transport keys). Never pass the `ephemeral` option in production: a reused ephemeral key repeats the message-1 key and nonce (spec section 14).
 - A low-order or malformed peer public key is refused.
 - `prologue` is mixed into the handshake on both sides; use it to bind the session to something both ends know (a protocol name and version, for example). A mismatch fails the handshake.
 - `session.handshakeHash` is the same on both sides and can be compared out of band.
@@ -57,7 +57,7 @@ The test suite reproduces the published cacophony test vector for this protocol 
 
 ## Not included
 
-Only this one pattern and cipher suite. No rekeying, no pre-shared keys, no other patterns, no stream or socket wrapper. Secret keys live in ordinary `Buffer`s; only the ephemeral private key, handshake chaining/cipher keys and (after `session.close()`) transport keys are zeroed, not the long-lived static key you pass in. The code has not been audited.
+Only this one pattern and cipher suite. No rekeying, no pre-shared keys, no other patterns, no stream or socket wrapper. Secret keys live in ordinary `Buffer`s; internal buffers (ephemeral private keys, the responder's internal static key copy, DH shared secrets, handshake chaining/cipher keys, and transport keys after `session.close()`) are zeroed, while caller-owned buffers (including the long-lived static key you pass in) and key material held inside OpenSSL key objects are not. The code has not been audited.
 
 ## Verify a release
 

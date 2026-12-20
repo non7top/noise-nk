@@ -419,4 +419,22 @@ describe("handshake state isolation and input validation", () => {
     expect(() => r.writeMessage2()).toThrow("the handshake is already complete");
     expect(r.complete.decrypt(i.complete.encrypt(Buffer.from("ok")))).toEqual(Buffer.from("ok"));
   });
+
+  it("zeroes the responder's internal staticKey copy after readMessage1 succeeds or fails", () => {
+    const server = generateKeyPair();
+    const expectedStaticPriv = Buffer.from(server.privateKey);
+    const initiator = new NkInitiator({ remoteStatic: server.publicKey });
+    const msg1 = initiator.writeMessage1(Buffer.from("hi"));
+
+    const okResp = new NkResponder({ staticKey: server });
+    expect(okResp.readMessage1(msg1)).toEqual(Buffer.from("hi"));
+    expect((okResp as unknown as { staticKey: KeyPair }).staticKey.privateKey).toEqual(Buffer.alloc(32));
+    expect(server.privateKey).toEqual(expectedStaticPriv);
+    expect(initiator.readMessage2(okResp.writeMessage2(Buffer.from("yo")))).toEqual(Buffer.from("yo"));
+
+    const badResp = new NkResponder({ staticKey: server });
+    expect(() => badResp.readMessage1(flipBit(msg1, 0))).toThrow(NoiseError);
+    expect((badResp as unknown as { staticKey: KeyPair }).staticKey.privateKey).toEqual(Buffer.alloc(32));
+    expect(server.privateKey).toEqual(expectedStaticPriv);
+  });
 });
