@@ -80,7 +80,7 @@ try {
     const mutated = source.replaceAll(mutant.target, mutant.replacement);
     try {
       fs.writeFileSync(mutant.file, mutated, "utf-8");
-      const result = spawnSync("npm", ["test", "--", "--bail", "1"], {
+      const result = spawnSync("npm", ["test"], {
         stdio: "pipe",
         encoding: "utf-8",
       });
@@ -90,8 +90,11 @@ try {
       if (result.status === 0) {
         throw new Error(`mutant survived (test suite passed): ${mutant.name}`);
       }
-      if (!/\d+ failed/.test(`${result.stdout}${result.stderr}`)) {
-        throw new Error(`${mutant.name}: the run failed without a failing test, so the mutant is not proven killed`);
+      const output = `${result.stdout}${result.stderr}`;
+      if (!/\d+ failed/.test(output)) {
+        throw new Error(
+          `${mutant.name}: the run failed without a failing test, so the mutant is not proven killed\n${output}`,
+        );
       }
       console.log(`killed ${mutant.name}`);
     } finally {
