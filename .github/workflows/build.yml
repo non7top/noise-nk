@@ -1,0 +1,33 @@
+name: build
+
+on:
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      RUN_FLAGS: -T
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build container image
+        run: make image
+
+      - name: Install dependencies
+        run: make install
+
+      - name: Lint, type check and test
+        run: make check
+
+      - name: Install the packed tarball and run a handshake
+        run: make smoke
