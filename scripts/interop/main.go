@@ -12,15 +12,15 @@ import (
 )
 
 type request struct {
-	Op        string   `json:"op"`
-	Prologue  string   `json:"prologue"`
-	PeerPub   string   `json:"peer_pub"`
-	Payload1  string   `json:"payload1"`
-	Payload2  string   `json:"payload2"`
-	Msg1      string   `json:"msg1"`
-	Msg2      string   `json:"msg2"`
-	Messages  []string `json:"messages"`
-	Incoming  []string `json:"incoming"`
+	Op       string   `json:"op"`
+	Prologue string   `json:"prologue"`
+	PeerPub  string   `json:"peer_pub"`
+	Payload1 string   `json:"payload1"`
+	Payload2 string   `json:"payload2"`
+	Msg1     string   `json:"msg1"`
+	Msg2     string   `json:"msg2"`
+	Messages []string `json:"messages"`
+	Incoming []string `json:"incoming"`
 }
 
 var suite = noise.NewCipherSuite(noise.DH25519, noise.CipherChaChaPoly, noise.HashBLAKE2s)
