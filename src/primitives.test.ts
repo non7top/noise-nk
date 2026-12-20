@@ -127,6 +127,15 @@ describe("CipherState", () => {
     const empty = new CipherState(null);
     expect(() => empty.encrypt(aad, Buffer.alloc(MAX_MESSAGE + 1))).toThrow(NoiseError);
     expect(() => empty.decrypt(aad, Buffer.alloc(MAX_MESSAGE + 1))).toThrow(NoiseError);
+
+    const keyCopy = Buffer.from(key);
+    const destroyed = new CipherState(keyCopy);
+    destroyed.destroy();
+    expect(keyCopy).toEqual(Buffer.alloc(32));
+    expect(destroyed.hasKey).toBe(false);
+    expect(() => destroyed.encrypt(aad, Buffer.from("x"))).toThrow(NoiseError);
+    expect(() => destroyed.decrypt(aad, sealed)).toThrow(NoiseError);
+    expect(() => destroyed.clone()).toThrow(NoiseError);
   });
 });
 
@@ -147,5 +156,11 @@ describe("SymmetricState", () => {
     expect(short.h).not.toEqual(mutated.h);
     expect(short.encryptAndHash(Buffer.from("payload"))).toEqual(baseline.encryptAndHash(Buffer.from("payload")));
     expect(short.h).toEqual(baseline.h);
+
+    const expectedH = Buffer.from(short.h);
+    short.destroy();
+    expect(short.h).toEqual(expectedH);
+    expect((short as unknown as { ck: Buffer }).ck).toEqual(Buffer.alloc(32));
+    expect(() => short.encryptAndHash(Buffer.from("after destroy"))).toThrow(NoiseError);
   });
 });

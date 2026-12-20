@@ -32,6 +32,12 @@ export class Session {
   decrypt(ciphertext: Buffer): Buffer {
     return this.receiving.decrypt(EMPTY, ciphertext);
   }
+
+  /** Zero the transport keys and reject further messages. */
+  close(): void {
+    this.sending.destroy();
+    this.receiving.destroy();
+  }
 }
 
 export interface InitiatorOptions {
@@ -146,9 +152,12 @@ export class NkInitiator {
       next.mixKey(dh(this.e.privateKey, re));
       const payload = next.decryptAndHash(message.subarray(DHLEN));
       const [sending, receiving] = next.split();
+      const handshakeHash = Buffer.from(next.h);
+      this.e.privateKey.fill(0);
       this.state.destroy();
-      this.state = next;
-      this.session = new Session(sending, receiving, Buffer.from(next.h));
+      next.destroy();
+      this.state = null;
+      this.session = new Session(sending, receiving, handshakeHash);
       this.step = "done";
       return payload;
     } catch (error) {
@@ -241,9 +250,13 @@ export class NkResponder {
       const message = Buffer.concat([this.e.publicKey, next.encryptAndHash(payload)]);
       checkSize(message);
       const [receiving, sending] = next.split();
+      const handshakeHash = Buffer.from(next.h);
+      this.e.privateKey.fill(0);
+      this.re = EMPTY;
       this.state.destroy();
-      this.state = next;
-      this.session = new Session(sending, receiving, Buffer.from(next.h));
+      next.destroy();
+      this.state = null;
+      this.session = new Session(sending, receiving, handshakeHash);
       this.step = "done";
       return message;
     } catch (error) {

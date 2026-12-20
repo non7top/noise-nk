@@ -287,6 +287,38 @@ describe("handshake state isolation and input validation", () => {
     expect(initiator.readMessage2(msg2)).toEqual(maxPayload);
   });
 
+  it("deletes handshake secrets after split while keeping handshakeHash and staticKey intact, and Session.close zeroes transport keys", () => {
+    const server = generateKeyPair();
+    const expectedStaticPriv = Buffer.from(server.privateKey);
+    const initiator = new NkInitiator({ remoteStatic: server.publicKey });
+    const responder = new NkResponder({ staticKey: server });
+
+    expect(responder.readMessage1(initiator.writeMessage1())).toEqual(Buffer.alloc(0));
+    expect(initiator.readMessage2(responder.writeMessage2())).toEqual(Buffer.alloc(0));
+
+    expect((initiator as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+    expect((responder as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+    expect((initiator as unknown as { state: unknown }).state).toBeNull();
+    expect((responder as unknown as { state: unknown }).state).toBeNull();
+    expect(server.privateKey).toEqual(expectedStaticPriv);
+
+    const client = initiator.complete;
+    const hubSession = responder.complete;
+    expect(client.handshakeHash).toHaveLength(32);
+    expect(client.handshakeHash).not.toEqual(Buffer.alloc(32));
+    expect(client.handshakeHash).toEqual(hubSession.handshakeHash);
+
+    const ct = client.encrypt(Buffer.from("still works"));
+    expect(hubSession.decrypt(ct)).toEqual(Buffer.from("still works"));
+
+    client.close();
+    client.close();
+    expect((client as unknown as { sending: { key: Buffer | null } }).sending.key).toBeNull();
+    expect((client as unknown as { receiving: { key: Buffer | null } }).receiving.key).toBeNull();
+    expect(() => client.encrypt(Buffer.from("after close"))).toThrow(NoiseError);
+    expect(() => client.decrypt(ct)).toThrow(NoiseError);
+  });
+
   it("validates responder staticKey and initiator/responder ephemeral pairs and copies caller buffers", () => {
     const other = generateKeyPair();
     expect(() => new NkResponder({ staticKey: { publicKey: Buffer.alloc(31), privateKey: hub.privateKey } })).toThrow(
