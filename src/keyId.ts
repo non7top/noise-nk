@@ -20,11 +20,12 @@ export function keyId(publicKey: Buffer): string {
 
 /** Upper-cases, drops dashes and spaces, reads O as 0 and I or L as 1. Returns null if what is left is not an id. */
 export function normalizeKeyId(text: string): string | null {
-  const squeezed = text
-    .toUpperCase()
-    .replace(/[\s-]/g, "")
-    .replace(/O/g, "0")
-    .replace(/[IL]/g, "1");
+  const bare = text.replace(/[\s-]/g, "");
+  // Checked before upper-casing: toUpperCase maps some non-ASCII characters (U+00DF -> SS) onto id letters.
+  if (!/^[0-9A-Za-z]*$/.test(bare)) {
+    return null;
+  }
+  const squeezed = bare.toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1");
   if (squeezed.length !== ID_CHARS || [...squeezed].some((ch) => !ALPHABET.includes(ch))) {
     return null;
   }

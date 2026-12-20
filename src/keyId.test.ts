@@ -40,6 +40,20 @@ describe("normalizeKeyId", () => {
     expect(normalizeKeyId("685N-XACY-CMXU")).toBeNull();
     expect(normalizeKeyId("")).toBeNull();
   });
+
+  it("rejects non-ASCII characters that upper-case onto id letters", () => {
+    // Code points, not literals: sharp s and the fi ligature (each upper-cases to two letters), dotless i, long s, Kelvin sign.
+    const cases: [codePoint: number, zeros: number][] = [
+      [0xdf, 10],
+      [0xfb01, 10],
+      [0x131, 11],
+      [0x17f, 11],
+      [0x212a, 11],
+    ];
+    for (const [codePoint, zeros] of cases) {
+      expect(normalizeKeyId("0".repeat(zeros) + String.fromCodePoint(codePoint))).toBeNull();
+    }
+  });
 });
 
 describe("matchesKeyId", () => {
