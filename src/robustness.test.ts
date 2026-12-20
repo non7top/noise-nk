@@ -396,4 +396,27 @@ describe("handshake state isolation and input validation", () => {
       expect(() => initiator.complete).toThrow("the handshake failed");
     }
   });
+
+  it("reports handshake message too short for 32-to-47-byte messages and already-complete errors after done", () => {
+    const validPub = generateKeyPair().publicKey;
+    for (const shortMsg of [validPub, Buffer.concat([validPub, Buffer.alloc(15)])]) {
+      const r = new NkResponder({ staticKey: hub });
+      expect(() => r.readMessage1(shortMsg)).toThrow("handshake message too short");
+      expect(() => r.writeMessage2()).toThrow("the handshake failed");
+
+      const i = new NkInitiator({ remoteStatic: hub.publicKey });
+      i.writeMessage1();
+      expect(() => i.readMessage2(shortMsg)).toThrow("handshake message too short");
+      expect(() => i.complete).toThrow("the handshake failed");
+    }
+
+    const i = new NkInitiator({ remoteStatic: hub.publicKey });
+    const r = new NkResponder({ staticKey: hub });
+    r.readMessage1(i.writeMessage1());
+    const m2 = r.writeMessage2();
+    i.readMessage2(m2);
+    expect(() => i.readMessage2(m2)).toThrow("the handshake is already complete");
+    expect(() => r.writeMessage2()).toThrow("the handshake is already complete");
+    expect(r.complete.decrypt(i.complete.encrypt(Buffer.from("ok")))).toEqual(Buffer.from("ok"));
+  });
 });
