@@ -130,9 +130,16 @@ jobs:
             exit 1
           fi
 
+      # A re-run after the version is already on npm (the first release is published by hand) must still reach the upload.
       - name: Publish to npm
         if: env.PUBLISH == 'true'
-        run: npm publish "$TARBALL" --provenance --access public
+        run: |
+          NAME=$(node -p "require('./package.json').name")
+          if npm view "$NAME@${TAG#v}" version > /dev/null 2>&1; then
+            echo "$NAME@${TAG#v} is already on npm; not publishing it again"
+          else
+            npm publish "$TARBALL" --provenance --access public
+          fi
 
       - name: Upload the release assets
         if: env.PUBLISH == 'true'
