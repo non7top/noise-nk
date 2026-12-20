@@ -84,8 +84,14 @@ try {
         stdio: "pipe",
         encoding: "utf-8",
       });
+      if (result.error) {
+        throw result.error;
+      }
       if (result.status === 0) {
         throw new Error(`mutant survived (test suite passed): ${mutant.name}`);
+      }
+      if (!/\d+ failed/.test(`${result.stdout}${result.stderr}`)) {
+        throw new Error(`${mutant.name}: the run failed without a failing test, so the mutant is not proven killed`);
       }
       console.log(`killed ${mutant.name}`);
     } finally {
