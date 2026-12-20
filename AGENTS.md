@@ -52,12 +52,19 @@ Pass `RUN_FLAGS=-T` when there is no terminal.
 
 ## Releasing
 
-release-please opens a release PR from the commits; merging it tags `vX.Y.Z` and updates `package.json` and the manifest (do not edit those by hand). The `release` workflow then runs the checks, packs the tarball, attests and signs it, publishes to npm with provenance through npm trusted publishing (no token secret), and uploads the tarball, `SHA256SUMS` and cosign bundles to the GitHub release. A failed run is repaired with `workflow_dispatch` and the tag.
+release-please opens a release PR from the commits; merging it tags `vX.Y.Z` and updates `package.json` and the manifest (do not edit those by hand). The `release` workflow then runs the checks, packs the tarball, attests and signs it, uploads the tarball, `SHA256SUMS` and cosign bundles to the GitHub release, and publishes to npm with provenance through npm trusted publishing (no token secret). The upload comes first so the attested tarball is on the release even if the npm step fails. A failed run is repaired with `workflow_dispatch` and the tag.
 
-One-time setup, by the package owner. npm only takes a trusted publisher for a package that already exists (`npm trust` documents "Package must exist"), so the first version is published by hand from a checkout of the release tag, with 2FA and without provenance (`npm publish --access public --provenance=false`; `publishConfig` asks for provenance, which npm only produces in CI). Then add the trusted publisher with npm 11.15.0 or newer:
+One-time setup, by the package owner. npm only takes a trusted publisher for a package that already exists (`npm trust` documents "Package must exist"), so the first version is published by hand. The first run on the tag fails at the npm step, which is expected. Publish the tarball that run attested and uploaded, so npm gets the same bytes, with 2FA and without provenance (`publishConfig` asks for provenance, which npm only produces in CI):
+
+```
+gh release download vX.Y.Z --repo non7top/noise-nk --pattern '*.tgz' --dir pack
+npm publish ./pack/noise-nk-X.Y.Z.tgz --access public --provenance=false
+```
+
+Then add the trusted publisher with npm 11.15.0 or newer:
 
 ```
 npm trust github noise-nk --file release.yml --repo non7top/noise-nk --env npm --allow-publish
 ```
 
-`--allow-publish` is required: without it the entry only allows `npm stage publish`, not the `npm publish` this workflow runs. A new entry expires if it does not complete a publish within 2 days. Re-run the release for the hand-published tag with `gh workflow run release.yml -f tag=vX.Y.Z`: the publish step sees the version on npm and skips it, and the assets are uploaded. From the next release on, no npm token is needed.
+`--allow-publish` is required: without it the entry only allows `npm stage publish`, not the `npm publish` this workflow runs. A new entry expires if it does not complete a publish within 2 days. Nothing needs re-running for the hand-published tag, since its assets were uploaded before the npm step; a later re-run skips the npm step because the version is already there. From the next release on, no npm token is needed.
