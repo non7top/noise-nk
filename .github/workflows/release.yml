@@ -106,7 +106,8 @@ jobs:
             exit 1
           fi
           sha256sum -- "${files[0]}" > SHA256SUMS
-          echo "TARBALL=release/${files[0]}" >> "$GITHUB_ENV"
+          # The leading ./ is required: npm reads a bare release/x.tgz as a GitHub owner/repo.
+          echo "TARBALL=./release/${files[0]}" >> "$GITHUB_ENV"
 
       - name: Attest provenance
         uses: actions/attest-build-provenance@v4
