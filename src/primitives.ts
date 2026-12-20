@@ -17,11 +17,20 @@ export interface KeyPair {
   privateKey: Buffer;
 }
 
+function privateKeyObject(privateKey: Buffer): crypto.KeyObject {
+  const der = Buffer.concat([PKCS8_PREFIX, privateKey]);
+  try {
+    return crypto.createPrivateKey({ key: der, format: "der", type: "pkcs8" });
+  } finally {
+    der.fill(0);
+  }
+}
+
 export function keyPairFromPrivate(privateKey: Buffer): KeyPair {
   if (privateKey.length !== DHLEN) {
     throw new NoiseError("a private key is 32 bytes");
   }
-  const key = crypto.createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, privateKey]), format: "der", type: "pkcs8" });
+  const key = privateKeyObject(privateKey);
   const spki = crypto.createPublicKey(key).export({ format: "der", type: "spki" });
   return { privateKey: Buffer.from(privateKey), publicKey: Buffer.from(spki.subarray(spki.length - DHLEN)) };
 }
@@ -40,7 +49,7 @@ export function dh(privateKey: Buffer, publicKey: Buffer): Buffer {
   let secret: Buffer;
   try {
     secret = crypto.diffieHellman({
-      privateKey: crypto.createPrivateKey({ key: Buffer.concat([PKCS8_PREFIX, privateKey]), format: "der", type: "pkcs8" }),
+      privateKey: privateKeyObject(privateKey),
       publicKey: crypto.createPublicKey({ key: Buffer.concat([SPKI_PREFIX, publicKey]), format: "der", type: "spki" }),
     });
   } catch {
@@ -74,6 +83,7 @@ export function hkdf2(chainingKey: Buffer, input: Buffer): [Buffer, Buffer] {
   const temp = hmac(chainingKey, input);
   const first = hmac(temp, Buffer.from([1]));
   const second = hmac(temp, first, Buffer.from([2]));
+  temp.fill(0);
   return [first, second];
 }
 
@@ -197,9 +207,11 @@ export class SymmetricState {
     this.h = blake2s(this.h, data);
   }
 
+  /** Zeroes `input` once it is mixed in: it is a fresh DH output the caller no longer needs. */
   mixKey(input: Buffer): void {
     this.assertLive();
     const [ck, key] = hkdf2(this.ck, input);
+    input.fill(0);
     this.ck.fill(0);
     this.ck = ck;
     this.cipher.destroy();

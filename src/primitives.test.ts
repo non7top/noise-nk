@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import crypto from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { blake2s, CipherState, dh, hkdf2, keyPairFromPrivate, MAX_MESSAGE, NoiseError, SymmetricState } from "./primitives.js";
 
 const hex = (value: string) => Buffer.from(value, "hex");
@@ -211,5 +212,53 @@ describe("SymmetricState", () => {
     expect(() => state.decryptAndHash(Buffer.alloc(16))).toThrow(NoiseError);
     expect(() => state.split()).toThrow(NoiseError);
     expect(() => state.clone()).toThrow(NoiseError);
+  });
+});
+
+describe("transient secrets are zeroed", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function record(name: "createPrivateKey" | "createHmac", pick: (args: unknown[]) => Buffer): Buffer[] {
+    const seen: Buffer[] = [];
+    const real = crypto[name] as (...args: unknown[]) => unknown;
+    vi.spyOn(crypto, name).mockImplementation(((...args: unknown[]) => {
+      seen.push(pick(args));
+      return real.apply(crypto, args);
+    }) as never);
+    return seen;
+  }
+
+  it("zeroes the PKCS#8 copy of a private key in keyPairFromPrivate and dh", () => {
+    const priv = Buffer.alloc(32, 5);
+    const pub = keyPairFromPrivate(Buffer.alloc(32, 6)).publicKey;
+    const ders = record("createPrivateKey", (args) => (args[0] as { key: Buffer }).key);
+    keyPairFromPrivate(priv);
+    dh(priv, pub);
+    expect(ders).toHaveLength(2);
+    for (const der of ders) {
+      expect(der).toEqual(Buffer.alloc(48));
+    }
+    expect(priv).toEqual(Buffer.alloc(32, 5));
+  });
+
+  it("zeroes the HKDF pseudo-random key but not the caller's chaining key", () => {
+    const keys = record("createHmac", (args) => args[1] as Buffer);
+    hkdf2(Buffer.alloc(32, 1), Buffer.alloc(32, 2));
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toEqual(Buffer.alloc(32, 1));
+    expect(keys[1]).toEqual(Buffer.alloc(32));
+    expect(keys[2]).toEqual(Buffer.alloc(32));
+  });
+
+  it("zeroes the input of mixKey and still derives from it", () => {
+    const input = Buffer.alloc(32, 7);
+    const reference = new SymmetricState("Noise_NK_short");
+    reference.mixKey(Buffer.alloc(32, 7));
+    const state = new SymmetricState("Noise_NK_short");
+    state.mixKey(input);
+    expect(input).toEqual(Buffer.alloc(32));
+    expect(state.encryptAndHash(Buffer.from("x"))).toEqual(reference.encryptAndHash(Buffer.from("x")));
   });
 });
