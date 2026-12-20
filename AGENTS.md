@@ -50,7 +50,7 @@ Pass `RUN_FLAGS=-T` when there is no terminal, and `NODE_VERSION=22.13.0` to tes
 
 - Conventional Commits; the scope names the area (`fix(keyid):`), never the product. Dependabot uses `deps`.
 - Merge commits only, and a PR is required on `master`. release-please reads every commit that lands, so each one must conform; CI checks the PR title and every commit.
-- Workflows in `.github/workflows`: `build` (lint, typecheck, test on Node 22.13.0 and 26, plus smoke, Go interop and fixture drift on 26), `pre-commit`, `lint` (shared actionlint), `conventional-commits`, `release-please`, `release-please-preview`, `release` (npm publish).
+- Workflows in `.github/workflows`: `build` (lint, typecheck, test on Node 22.13.0 and 26, plus smoke, Go interop, fixture drift and the fault-injection check on 26), `pre-commit`, `lint` (shared actionlint), `conventional-commits`, `release-please`, `release-please-preview`, `release` (npm publish).
 - Repo settings are declarative in `.github/repo-config.json`; `gh repo-config push --dry-run` printing "No changes" is the drift check.
 - Test a workflow with `act` on a throwaway copy of the repo, never with `--bind` on the working tree: the checkout step can delete the tree.
 
