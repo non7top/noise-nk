@@ -220,23 +220,54 @@ describe("the key id", () => {
 });
 
 describe("handshake state isolation and input validation", () => {
-  it("does not poison handshake state when readMessage1 or readMessage2 fails", () => {
+  it("fails closed when readMessage1 or readMessage2 fails, while caller errors stay recoverable", () => {
     const initiator = new NkInitiator({ remoteStatic: hub.publicKey });
     const responder = new NkResponder({ staticKey: hub });
     const realMsg1 = initiator.writeMessage1(Buffer.from("hello"));
 
-    expect(() => responder.readMessage1(flipBit(realMsg1, 0))).toThrow(NoiseError);
-    expect(() => responder.readMessage1(flipBit(realMsg1, realMsg1.length * 8 - 1))).toThrow(NoiseError);
+    for (const bad of [
+      flipBit(realMsg1, 0),
+      flipBit(realMsg1, realMsg1.length * 8 - 1),
+      realMsg1.subarray(0, 10),
+      Buffer.alloc(65536),
+      Buffer.concat([Buffer.alloc(32), Buffer.alloc(16)]),
+    ]) {
+      const r = new NkResponder({ staticKey: hub });
+      expect(() => r.readMessage1(bad)).toThrow(NoiseError);
+      expect((r as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+      expect((r as unknown as { state: unknown }).state).toBeNull();
+      expect(() => r.readMessage1(realMsg1)).toThrow("the handshake failed");
+      expect(() => r.writeMessage2()).toThrow("the handshake failed");
+      expect(() => r.complete).toThrow("the handshake failed");
+    }
+
     expect(responder.readMessage1(realMsg1)).toEqual(Buffer.from("hello"));
-
     const realMsg2 = responder.writeMessage2(Buffer.from("welcome"));
-    expect(() => initiator.readMessage2(flipBit(realMsg2, 0))).toThrow(NoiseError);
-    expect(() => initiator.readMessage2(flipBit(realMsg2, realMsg2.length * 8 - 1))).toThrow(NoiseError);
-    expect(initiator.readMessage2(realMsg2)).toEqual(Buffer.from("welcome"));
 
-    expect(initiator.complete.handshakeHash).toEqual(responder.complete.handshakeHash);
-    const sealed = initiator.complete.encrypt(Buffer.from("ping"));
-    expect(responder.complete.decrypt(sealed)).toEqual(Buffer.from("ping"));
+    for (const bad of [
+      flipBit(realMsg2, 0),
+      flipBit(realMsg2, realMsg2.length * 8 - 1),
+      realMsg2.subarray(0, 10),
+      Buffer.alloc(65536),
+      Buffer.concat([Buffer.alloc(32), Buffer.alloc(16)]),
+    ]) {
+      const i = new NkInitiator({ remoteStatic: hub.publicKey });
+      i.writeMessage1(Buffer.from("hello"));
+      expect(() => i.readMessage2(bad)).toThrow(NoiseError);
+      expect((i as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+      expect((i as unknown as { state: unknown }).state).toBeNull();
+      expect(() => i.readMessage2(realMsg2)).toThrow("the handshake failed");
+      expect(() => i.writeMessage1()).toThrow("the handshake failed");
+      expect(() => i.complete).toThrow("the handshake failed");
+    }
+
+    // Wrong step order stays recoverable without killing the handshake.
+    const orderedInit = new NkInitiator({ remoteStatic: hub.publicKey });
+    const orderedResp = new NkResponder({ staticKey: hub });
+    expect(() => orderedInit.readMessage2(realMsg2)).toThrow("message 1 has not been written");
+    expect(() => orderedResp.writeMessage2()).toThrow("message 1 has not been read");
+    expect(orderedResp.readMessage1(orderedInit.writeMessage1(Buffer.from("ok")))).toEqual(Buffer.from("ok"));
+    expect(orderedInit.readMessage2(orderedResp.writeMessage2(Buffer.from("done")))).toEqual(Buffer.from("done"));
   });
 
   it("enforces the exact 65487-byte handshake payload limit without poisoning state", () => {
@@ -288,10 +319,13 @@ describe("handshake state isolation and input validation", () => {
     const initiator = new NkInitiator({ remoteStatic: hub.publicKey });
     const responder = new NkResponder({ staticKey: hub });
     const msg1 = initiator.writeMessage1();
-    expect(refused(() => initiator.readMessage2(msg1))).toBe(true);
+    const crossInit = new NkInitiator({ remoteStatic: hub.publicKey });
+    crossInit.writeMessage1();
+    expect(refused(() => crossInit.readMessage2(msg1))).toBe(true);
     expect(responder.readMessage1(msg1)).toEqual(Buffer.alloc(0));
     const msg2 = responder.writeMessage2();
-    expect(refused(() => responder.readMessage1(msg2))).toBe(true);
+    const crossResp = new NkResponder({ staticKey: hub });
+    expect(refused(() => crossResp.readMessage1(msg2))).toBe(true);
     expect(initiator.readMessage2(msg2)).toEqual(Buffer.alloc(0));
 
     const client = initiator.complete;
