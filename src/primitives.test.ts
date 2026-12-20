@@ -3,6 +3,15 @@ import { blake2s, CipherState, dh, hkdf2, keyPairFromPrivate, MAX_MESSAGE, Noise
 
 const hex = (value: string) => Buffer.from(value, "hex");
 
+describe("NoiseError", () => {
+  it("is named NoiseError and is still an Error", () => {
+    const error = new NoiseError("x");
+    expect(error.name).toBe("NoiseError");
+    expect(error).toBeInstanceOf(Error);
+    expect(String(error)).toBe("NoiseError: x");
+  });
+});
+
 describe("blake2s (RFC 7693 Appendix B)", () => {
   it("matches the standard empty-input and 'abc' test vectors", () => {
     expect(blake2s(Buffer.alloc(0)).toString("hex")).toBe(
