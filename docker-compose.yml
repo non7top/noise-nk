@@ -1,0 +1,37 @@
+name: noise-nk
+
+x-labels: &labels
+  local.repo: noise-nk
+
+services:
+  dev:
+    image: noise-nk-dev
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+      args:
+        UID: "${DOCKER_UID:-1000}"
+        GID: "${DOCKER_GID:-1000}"
+      labels:
+        <<: *labels
+        local.purpose: dev and test image
+        local.lifecycle: cache
+    labels:
+      <<: *labels
+      local.purpose: lint, typecheck and test runs
+      local.lifecycle: disposable
+    working_dir: /app
+    init: true
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    volumes:
+      - .:/app
+      - node_modules:/app/node_modules
+      - npm_cache:/cache/npm
+
+volumes:
+  node_modules:
+    name: noise-nk_node-modules-cache
+    labels: {<<: *labels, local.purpose: npm dependencies, local.lifecycle: cache}
+  npm_cache:
+    name: noise-nk_npm-cache
+    labels: {<<: *labels, local.purpose: npm download cache, local.lifecycle: cache}
