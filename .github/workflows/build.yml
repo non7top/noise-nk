@@ -47,3 +47,9 @@ jobs:
         run: |
           make fixtures
           git diff --exit-code -- test/differential.json
+
+      - name: The tests fail for every injected fault, and the sources are restored
+        if: matrix.node-version == '26'
+        run: |
+          make mutate
+          git diff --exit-code -- src
