@@ -28,6 +28,27 @@ services:
       - node_modules:/app/node_modules
       - npm_cache:/cache/npm
 
+  ref:
+    image: noise-nk-ref
+    build:
+      context: .
+      dockerfile: Dockerfile.ref
+      labels:
+        <<: *labels
+        local.purpose: reference implementation for the differential fixtures
+        local.lifecycle: cache
+    labels:
+      <<: *labels
+      local.purpose: regenerate the differential test fixtures
+      local.lifecycle: disposable
+    working_dir: /app
+    init: true
+    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - .:/app
+
 volumes:
   node_modules:
     name: noise-nk_node-modules-cache

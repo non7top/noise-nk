@@ -1,0 +1,9 @@
+FROM python:3.13-slim
+
+LABEL local.repo="noise-nk" local.purpose="independent Noise implementation that generates the differential test fixtures" local.lifecycle="cache"
+
+# noiseprotocol is a separate implementation of the framework, which is the point of using it as the reference.
+# Pinned because the fixtures must regenerate byte for byte; the package has had no release since 2020.
+RUN pip install --no-cache-dir noiseprotocol==0.3.1
+
+WORKDIR /app
