@@ -287,7 +287,7 @@ describe("handshake state isolation and input validation", () => {
     expect(initiator.readMessage2(msg2)).toEqual(maxPayload);
   });
 
-  it("deletes handshake secrets after split while keeping handshakeHash and staticKey intact, and Session.close zeroes transport keys", () => {
+  it("deletes handshake secrets after split while keeping handshakeHash and staticKey intact", () => {
     const server = generateKeyPair();
     const expectedStaticPriv = Buffer.from(server.privateKey);
     const initiator = new NkInitiator({ remoteStatic: server.publicKey });
@@ -310,13 +310,6 @@ describe("handshake state isolation and input validation", () => {
 
     const ct = client.encrypt(Buffer.from("still works"));
     expect(hubSession.decrypt(ct)).toEqual(Buffer.from("still works"));
-
-    client.close();
-    client.close();
-    expect((client as unknown as { sending: { key: Buffer | null } }).sending.key).toBeNull();
-    expect((client as unknown as { receiving: { key: Buffer | null } }).receiving.key).toBeNull();
-    expect(() => client.encrypt(Buffer.from("after close"))).toThrow(NoiseError);
-    expect(() => client.decrypt(ct)).toThrow(NoiseError);
   });
 
   it("validates responder staticKey and initiator/responder ephemeral pairs and copies caller buffers", () => {

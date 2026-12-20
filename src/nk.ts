@@ -32,12 +32,6 @@ export class Session {
   decrypt(ciphertext: Buffer): Buffer {
     return this.receiving.decrypt(EMPTY, ciphertext);
   }
-
-  /** Zero the transport keys and reject further messages. */
-  close(): void {
-    this.sending.destroy();
-    this.receiving.destroy();
-  }
 }
 
 export interface InitiatorOptions {
