@@ -384,4 +384,16 @@ describe("handshake state isolation and input validation", () => {
     const paddedSealed = Buffer.concat([Buffer.from([9]), sealed, Buffer.from([8])]).subarray(1, 1 + sealed.length);
     expect(slicedResp.complete.decrypt(paddedSealed)).toEqual(Buffer.from("msg"));
   });
+
+  it("fails closed in writeMessage1 when remoteStatic is unusable", () => {
+    for (const badStatic of [Buffer.alloc(32), Buffer.from(`01${"00".repeat(31)}`, "hex")]) {
+      const initiator = new NkInitiator({ remoteStatic: badStatic });
+      expect(() => initiator.writeMessage1()).toThrow(NoiseError);
+      expect((initiator as unknown as { e: KeyPair }).e.privateKey).toEqual(Buffer.alloc(32));
+      expect((initiator as unknown as { state: unknown }).state).toBeNull();
+      expect(() => initiator.writeMessage1()).toThrow("the handshake failed");
+      expect(() => initiator.readMessage2(message2)).toThrow("the handshake failed");
+      expect(() => initiator.complete).toThrow("the handshake failed");
+    }
+  });
 });

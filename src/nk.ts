@@ -136,6 +136,7 @@ export class NkInitiator {
       return message;
     } catch (error) {
       next.destroy();
+      this.fail();
       throw error;
     }
   }
