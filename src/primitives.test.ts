@@ -135,8 +135,17 @@ describe("SymmetricState", () => {
     const short = new SymmetricState("Noise_NK_short");
     expect(short.h).toEqual(Buffer.concat([Buffer.from("Noise_NK_short", "ascii"), Buffer.alloc(18)]));
 
-    const cloned = short.clone();
-    cloned.mixHash(Buffer.from("extra"));
-    expect(short.h).not.toEqual(cloned.h);
+    const ikm = Buffer.alloc(32, 7);
+    short.mixKey(ikm);
+    const baseline = short.clone();
+
+    const mutated = short.clone();
+    mutated.mixHash(Buffer.from("extra"));
+    mutated.mixKey(Buffer.alloc(32, 9));
+    mutated.encryptAndHash(Buffer.from("diverged"));
+
+    expect(short.h).not.toEqual(mutated.h);
+    expect(short.encryptAndHash(Buffer.from("payload"))).toEqual(baseline.encryptAndHash(Buffer.from("payload")));
+    expect(short.h).toEqual(baseline.h);
   });
 });
