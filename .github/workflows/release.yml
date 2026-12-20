@@ -130,7 +130,14 @@ jobs:
             exit 1
           fi
 
-      # A re-run after the version is already on npm (the first release is published by hand) must still reach the upload.
+      # Before the npm step, so the attested tarball is on the release even when npm refuses (the first version is
+      # published by hand from this file).
+      - name: Upload the release assets
+        if: env.PUBLISH == 'true'
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" release/*.tgz release/SHA256SUMS release/*.cosign.bundle
+
       - name: Publish to npm
         if: env.PUBLISH == 'true'
         run: |
@@ -140,9 +147,3 @@ jobs:
           else
             npm publish "$TARBALL" --provenance --access public
           fi
-
-      - name: Upload the release assets
-        if: env.PUBLISH == 'true'
-        run: |
-          shopt -s nullglob
-          gh release upload "$TAG" --clobber --repo "$GITHUB_REPOSITORY" release/*.tgz release/SHA256SUMS release/*.cosign.bundle
