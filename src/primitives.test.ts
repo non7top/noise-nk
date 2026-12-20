@@ -72,6 +72,13 @@ describe("X25519 (RFC 7748)", () => {
     expect(() => dh(Buffer.alloc(31), Buffer.alloc(32))).toThrow(NoiseError);
     expect(() => dh(scalar, Buffer.alloc(31))).toThrow(NoiseError);
   });
+
+  it("rejects strings where bytes are expected, even ones with the right length", () => {
+    const text = "a".repeat(32) as unknown as Buffer;
+    expect(() => keyPairFromPrivate(text)).toThrow(NoiseError);
+    expect(() => dh(text, Buffer.alloc(32, 9))).toThrow(NoiseError);
+    expect(() => dh(Buffer.alloc(32, 9), text)).toThrow(NoiseError);
+  });
 });
 
 describe("hkdf2", () => {

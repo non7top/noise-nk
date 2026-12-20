@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { blake2s, DHLEN, NoiseError } from "./primitives.js";
+import { blake2s, DHLEN, NoiseError, requireBytes } from "./primitives.js";
 
 // Crockford base32: no I, L, O or U, so a typed id cannot be misread.
 const ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -7,6 +7,7 @@ const ID_CHARS = 12;
 
 /** 60 bits of the BLAKE2s hash of the hub's public key, as `XXXX-XXXX-XXXX`. It is public: knowing it grants nothing. */
 export function keyId(publicKey: Buffer): string {
+  requireBytes(publicKey, "a public key");
   if (publicKey.length !== DHLEN) {
     throw new NoiseError("a public key is 32 bytes");
   }
@@ -20,6 +21,9 @@ export function keyId(publicKey: Buffer): string {
 
 /** Upper-cases, drops dashes and spaces, reads O as 0 and I or L as 1. Returns null if what is left is not an id. */
 export function normalizeKeyId(text: string): string | null {
+  if (typeof text !== "string") {
+    return null;
+  }
   const bare = text.replace(/[\s-]/g, "");
   // Checked before upper-casing: toUpperCase maps some non-ASCII characters (U+00DF -> SS) onto id letters.
   if (!/^[0-9A-Za-z]*$/.test(bare)) {
@@ -34,7 +38,7 @@ export function normalizeKeyId(text: string): string | null {
 
 /** Whether the typed id belongs to this public key. */
 export function matchesKeyId(publicKey: Buffer, typed: string): boolean {
-  if (publicKey.length !== DHLEN) {
+  if (!(publicKey instanceof Uint8Array) || publicKey.length !== DHLEN) {
     return false;
   }
   const wanted = normalizeKeyId(typed);
