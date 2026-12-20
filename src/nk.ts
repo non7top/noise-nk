@@ -70,7 +70,8 @@ function start(prologue: Buffer | undefined, responderStatic: Buffer): Symmetric
   return state;
 }
 
-const MAX_HANDSHAKE_PAYLOAD = MAX_MESSAGE - DHLEN - TAGLEN;
+const MIN_HANDSHAKE_MESSAGE = DHLEN + TAGLEN;
+const MAX_HANDSHAKE_PAYLOAD = MAX_MESSAGE - MIN_HANDSHAKE_MESSAGE;
 
 function checkSize(message: Buffer): void {
   if (message.length > MAX_MESSAGE) {
@@ -146,13 +147,16 @@ export class NkInitiator {
     if (this.step === "failed") {
       throw new NoiseError("the handshake failed");
     }
+    if (this.step === "done") {
+      throw new NoiseError("the handshake is already complete");
+    }
     if (this.step !== "sent" || !this.state) {
       throw new NoiseError("message 1 has not been written");
     }
     let next: SymmetricState | null = null;
     try {
       checkSize(message);
-      if (message.length < DHLEN) {
+      if (message.length < MIN_HANDSHAKE_MESSAGE) {
         throw new NoiseError("handshake message too short");
       }
       next = this.state.clone();
@@ -221,7 +225,7 @@ export class NkResponder {
     let next: SymmetricState | null = null;
     try {
       checkSize(message);
-      if (message.length < DHLEN) {
+      if (message.length < MIN_HANDSHAKE_MESSAGE) {
         throw new NoiseError("handshake message too short");
       }
       next = this.state.clone();
@@ -245,6 +249,9 @@ export class NkResponder {
   writeMessage2(payload: Buffer = EMPTY): Buffer {
     if (this.step === "failed") {
       throw new NoiseError("the handshake failed");
+    }
+    if (this.step === "done") {
+      throw new NoiseError("the handshake is already complete");
     }
     if (this.step !== "read" || !this.state) {
       throw new NoiseError("message 1 has not been read");
