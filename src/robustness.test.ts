@@ -230,6 +230,28 @@ describe("the key id", () => {
   });
 });
 
+describe("arguments that are not bytes", () => {
+  it("are refused with NoiseError before any state moves, while Uint8Array keeps working", () => {
+    const { client, server } = session();
+    const multibyte = String.fromCodePoint(0xe9).repeat(65519) as unknown as Buffer;
+    expect(refused(() => client.encrypt(multibyte))).toBe(true);
+    expect(refused(() => server.decrypt("a".repeat(32) as unknown as Buffer))).toBe(true);
+    expect(server.decrypt(client.encrypt(Buffer.from("next")))).toEqual(Buffer.from("next"));
+
+    const plain = new Uint8Array([1, 2, 3]);
+    expect(server.decrypt(new Uint8Array(client.encrypt(plain)))).toEqual(Buffer.from(plain));
+  });
+
+  it("are refused by the key id functions without throwing a TypeError", () => {
+    const text = "a".repeat(32) as unknown as Buffer;
+    expect(refused(() => keyId(text))).toBe(true);
+    expect(matchesKeyId(text, "2D74-V8EK-5EHE")).toBe(false);
+    expect(matchesKeyId(hub.publicKey, 123 as unknown as string)).toBe(false);
+    expect(normalizeKeyId(undefined as unknown as string)).toBeNull();
+    expect(keyId(new Uint8Array(hub.publicKey) as Buffer)).toBe(keyId(hub.publicKey));
+  });
+});
+
 describe("handshake state isolation and input validation", () => {
   it("fails closed when readMessage1 or readMessage2 fails, while caller errors stay recoverable", () => {
     const initiator = new NkInitiator({ remoteStatic: hub.publicKey });

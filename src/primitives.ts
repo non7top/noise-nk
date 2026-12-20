@@ -8,6 +8,13 @@ export class NoiseError extends Error {
   override name = "NoiseError";
 }
 
+/** A string has a `length` too, but in UTF-16 units; every byte argument goes through this before its length is trusted. */
+export function requireBytes(value: unknown, what: string): asserts value is Uint8Array {
+  if (!(value instanceof Uint8Array)) {
+    throw new NoiseError(`${what} must be a Buffer or Uint8Array`);
+  }
+}
+
 const PKCS8_PREFIX = Buffer.from("302e020100300506032b656e04220420", "hex");
 const SPKI_PREFIX = Buffer.from("302a300506032b656e032100", "hex");
 const EMPTY = Buffer.alloc(0);
@@ -27,6 +34,7 @@ function privateKeyObject(privateKey: Buffer): crypto.KeyObject {
 }
 
 export function keyPairFromPrivate(privateKey: Buffer): KeyPair {
+  requireBytes(privateKey, "a private key");
   if (privateKey.length !== DHLEN) {
     throw new NoiseError("a private key is 32 bytes");
   }
@@ -40,6 +48,8 @@ export function generateKeyPair(): KeyPair {
 }
 
 export function dh(privateKey: Buffer, publicKey: Buffer): Buffer {
+  requireBytes(privateKey, "a private key");
+  requireBytes(publicKey, "a public key");
   if (privateKey.length !== DHLEN) {
     throw new NoiseError("a private key is 32 bytes");
   }
@@ -128,6 +138,8 @@ export class CipherState {
     if (this.destroyed) {
       throw new NoiseError("cipher state destroyed");
     }
+    requireBytes(ad, "associated data");
+    requireBytes(plaintext, "a plaintext");
     if (!this.key) {
       if (plaintext.length > MAX_MESSAGE) {
         throw new NoiseError("message too long");
@@ -148,6 +160,8 @@ export class CipherState {
     if (this.destroyed) {
       throw new NoiseError("cipher state destroyed");
     }
+    requireBytes(ad, "associated data");
+    requireBytes(ciphertext, "a ciphertext");
     if (!this.key) {
       if (ciphertext.length > MAX_MESSAGE) {
         throw new NoiseError("bad message length");
