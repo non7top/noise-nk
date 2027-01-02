@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2](https://github.com/non7top/noise-nk/compare/v0.2.1...v0.2.2) (2027-01-02)
+
+
+### Dependencies
+
+* bump @biomejs/biome ([98ffc24](https://github.com/non7top/noise-nk/commit/98ffc240dd208b93cdea9caff7c8f8b29d3f9f9b))
+* bump golang from 1.25-bookworm to 1.27-bookworm ([b9a8deb](https://github.com/non7top/noise-nk/commit/b9a8deb06f84e971b6a258fb08f8144e6be3de3f))
+* bump python from 3.13-slim to 3.15-slim ([8fce2a4](https://github.com/non7top/noise-nk/commit/8fce2a448d0d068f9d269027c68ea571cf5bdb9c))
+
 ## [0.2.1](https://github.com/non7top/noise-nk/compare/v0.2.0...v0.2.1) (2026-12-20)
 
 
